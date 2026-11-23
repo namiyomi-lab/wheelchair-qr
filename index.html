@@ -3,17 +3,19 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>物品QR在庫管理</title>
+<title>車いすチェック</title>
 <!--
 ====================================================================
 ■ このファイルの地図（AI初心者の方へ）
 ====================================================================
-これは「物品QR在庫管理」アプリの設計図（正本）です。
+これは「車いすチェック」アプリの設計図です。
+2026-11-23: 物品全般版（物品QR在庫管理）から、車いす専用に絞って分岐した版。
+他の物品（ベッド・床頭台・オーバーテーブル）のデータは消さず、画面に出さないだけ。
 このファイルから build.py が本番用の index.html を作ります。
 本番を直したいときも、直すのはこのファイル側です。
 
 
-車椅子・床頭台・オーバーテーブル・ベッドなどの物品にQRシールを貼り、
+車椅子にQRシールを貼り、
 読み取るだけで「ある／ない／修理中／最後にいつ確認したか」を管理します。
 
 物品を他の病棟へ貸し出し・返却できます。貸し出しは物品の記録に
@@ -22,7 +24,7 @@ loanAt（貸出日時）を付ける形で、データの置き場所は同じ�
 2026-11-17 統合: 職種（ケアワーカー／看護師）で画面を分けるのをやめ、全ての機能を
 1本の動線にまとめました。貸し出しは、一覧（最初の画面）の先頭の「貸出」ボタンから
 「貸し先の病棟を選ぶ → QRを読む → 確認して登録」の順（対話式）で進みます。
-貸し出し中の物品は「物品貸し出し一覧」画面でまとめて見られ、そこから返却もできます。
+貸し出し中の物品は「車いす貸し出し一覧」画面でまとめて見られ、そこから返却もできます。
 貸し先の病棟の一覧には「○月○日から ○階から貸し出し中」と出ます。
 点検履歴には「前回との比較」（前回と今回の対象・確認・未確認の差）も出ます。
 物品の登録は「登録・ラベル」画面のウィザード（質問に1つずつ答える方式）が正で、
@@ -272,7 +274,7 @@ background:#fff; border:1px solid var(--line); border-left:3px solid var(--accen
 padding:16px 18px; margin-bottom:20px;
 }
 .loan-banner .t{font-weight:700; font-size:16px; letter-spacing:.04em; margin-bottom:10px;}
-/* 貸出の入口（一覧の先頭）と物品貸し出し一覧の行、前回比較の行 */
+/* 貸出の入口（一覧の先頭）と車いす貸し出し一覧の行、前回比較の行 */
 .home-lend{margin-bottom:20px;}
 #loansArea{border-top:1px solid var(--line);}
 .cmp-row{display:flex; gap:10px; padding:7px 0; border-bottom:1px solid var(--line); font-size:15px;}
@@ -367,7 +369,7 @@ section.view{display:none!important;}
 </head>
 <body>
 <header>
-  <h1>🗂 物品 在庫管理</h1>
+  <h1>車いすチェック</h1>
   <button id="hdrWardBtn" title="病棟を切り替える">病棟を選ぶ</button>
 </header>
 
@@ -376,10 +378,10 @@ section.view{display:none!important;}
   <!-- 画面1: 一覧。病棟ごとの集計カードと物品の一覧が出ます。
 ボタンの文字などはここで変えられますが、id="〇〇" という名前は仕組みと結びついているので変えないでください。 -->
   <section class="view active" id="view-list">
-    <!-- 貸出の入口: 「貸出」ボタンから対話式の貸し出しが始まります。「物品貸し出し一覧」は貸し出し中の物品の画面です。 -->
+    <!-- 貸出の入口: 「貸出」ボタンから対話式の貸し出しが始まります。「車いす貸し出し一覧」は貸し出し中の物品の画面です。 -->
     <div class="home-lend">
       <button class="btn primary block" id="btnHomeLend" style="min-height:64px; font-size:18px;">貸出</button>
-      <button class="btn ghost block mt" id="btnHomeLoans">物品貸し出し一覧<span id="homeLoanCount"></span></button>
+      <button class="btn ghost block mt" id="btnHomeLoans">車いす貸し出し一覧<span id="homeLoanCount"></span></button>
     </div>
 
     <div id="summaryArea"></div>
@@ -452,9 +454,9 @@ section.view{display:none!important;}
     </div>
   </section>
 
-  <!-- 画面: 物品貸し出し一覧。貸し出し中の物品（貸し元 → 貸し先、貸し出し日）がまとめて見られ、返却もできます。 -->
+  <!-- 画面: 車いす貸し出し一覧。貸し出し中の物品（貸し元 → 貸し先、貸し出し日）がまとめて見られ、返却もできます。 -->
   <section class="view" id="view-loans">
-    <div style="font-weight:800; font-size:17px; margin-bottom:8px;">物品貸し出し一覧</div>
+    <div style="font-weight:800; font-size:17px; margin-bottom:8px;">車いす貸し出し一覧</div>
     <div id="loansArea"></div>
     <button class="btn ghost block mt" id="btnLoansBack">一覧へもどる</button>
   </section>
@@ -463,7 +465,7 @@ section.view{display:none!important;}
   <section class="view" id="view-scan">
     <!-- 貸出（対話式）モードの帯。貸し先を選んだあと、この画面でQRを読みます。読み取り口は点検と同じです -->
     <div class="loan-banner" id="lendBanner" style="display:none;">
-      <div class="t" id="lendBannerTitle">貸し出し: 物品のQRを読んでください</div>
+      <div class="t" id="lendBannerTitle">貸し出し: 車いすのQRを読んでください</div>
       <button class="btn ghost block" id="btnLendCancel">貸し出しをやめる</button>
     </div>
     <div class="scan-hero">
@@ -526,7 +528,7 @@ section.view{display:none!important;}
   <section class="view" id="view-reg">
     <!-- 登録ウィザード（質問に1つずつ答えると登録できます。登録の正はこちら） -->
     <div class="card" id="wizardCard">
-      <div style="font-weight:800; font-size:17px;">物品を登録</div>
+      <div style="font-weight:800; font-size:17px;">車いすを登録</div>
       <div class="note" id="wizProgress" style="margin-top:2px;"></div>
       <div id="wizQ" style="font-weight:800; font-size:19px; margin:14px 0 10px;"></div>
       <div id="wizBody"></div>
@@ -542,9 +544,6 @@ section.view{display:none!important;}
       <label class="flabel">なにを登録するか（タブで切り替え）</label>
       <div class="chips" id="catTabs" style="margin:2px 0 4px;">
         <button type="button" class="chip active" data-regcat="wc">車椅子</button>
-        <button type="button" class="chip" data-regcat="ot">オーバーテーブル</button>
-        <button type="button" class="chip" data-regcat="st">床頭台</button>
-        <button type="button" class="chip" data-regcat="bd">ベッド</button>
       </div>
       <input type="hidden" id="fCat" value="wc">
       <label class="flabel">病棟（例: 4・ICU）</label>
@@ -13099,7 +13098,7 @@ var state = {
   mode: "standalone", // "standalone" | "server"（母艦PC） | "cloud"（Firebase）
   homeWard: null,      // トップ画面で選んだ病棟（この端末での前提の病棟）
   filterWard: "all",
-  catFilter: "all",
+  catFilter: "wc",
   activeInspection: null,
   recent: [],  // {id, at, ok}
   lendCapture: false,  // 貸出（対話式）でQRの読み取り待ちかどうか
@@ -13210,7 +13209,7 @@ function wardOf(id){
 function findItem(id){ return state.data.items.find(function(it){ return it.id===id; }) || null; }
 function wards(){
   var s = {};
-  state.data.items.forEach(function(it){ if(it.ward) s[it.ward]=true; });
+  state.data.items.forEach(function(it){ if(it.ward && catOf(it)==="wc") s[it.ward]=true; });
   return Object.keys(s).sort(function(a,b){ return (parseInt(a,10)||999) - (parseInt(b,10)||999); });
 }
 /* 選べる病棟 = プリセット（指定の並びで先頭）+ 登録済み物品の病棟 + この端末で使った病棟 + いま選んでいる病棟。
@@ -13628,7 +13627,7 @@ function parseEquipId(id){
 }
 
 function wardStats(ward){
-  var list = state.data.items.filter(function(it){ return it.ward===ward; });
+  var list = state.data.items.filter(function(it){ return it.ward===ward && catOf(it)==="wc"; });
   var now = Date.now();
   var confirmed = list.filter(function(it){ return it.lastSeen && (now - it.lastSeen) < CONFIRM_WINDOW_MS; }).length;
   var repair = list.filter(function(it){ return it.status==="repair"; }).length;
@@ -13654,16 +13653,10 @@ function renderSummary(){
       + '<span class="n-bad">使用停止 <b>'+s.disabled+'</b></span>'
       + '</div>'
       + (function(){
-          var reps = state.data.items.filter(function(it){ return it.ward===w && it.status==="repair"; }).map(function(it){ return it.id; });
+          var reps = state.data.items.filter(function(it){ return it.ward===w && it.status==="repair" && catOf(it)==="wc"; }).map(function(it){ return it.id; });
           if(!reps.length) return '';
           var shown = reps.slice(0, 12).join(" ・ ") + (reps.length>12 ? " ほか" + (reps.length-12) + "台" : "");
           return '<div class="note" style="margin:2px 0 4px;">修理中: ' + esc(shown) + '</div>';
-        })()
-      + (function(){
-          var byCat = {};
-          state.data.items.forEach(function(it){ if(it.ward===w) byCat[catOf(it)] = (byCat[catOf(it)]||0)+1; });
-          var parts = CAT_ORDER.filter(function(c){ return byCat[c]; }).map(function(c){ return CATS[c].name + " " + byCat[c]; });
-          return parts.length ? '<div class="note" style="margin:2px 0 8px;">' + parts.join(" ・ ") + '</div>' : '';
         })()
       + '<button class="btn ghost small" data-insp-start="'+esc(w)+'">この病棟を点検</button>'
       + '</div>';
@@ -13676,6 +13669,7 @@ function renderSummary(){
 }
 function renderCatChips(){
   var area = document.getElementById("catChips");
+  area.innerHTML = ""; area.style.display = "none"; return; /* 車いす専用版: カテゴリ絞り込みは出さない */
   var html = '<button class="chip'+(state.catFilter==="all"?' active':'')+'" data-cat="all">すべて</button>';
   CAT_ORDER.forEach(function(c){
     html += '<button class="chip'+(state.catFilter===c?' active':'')+'" data-cat="'+c+'">'+CATS[c].name+'</button>';
@@ -13739,7 +13733,7 @@ function renderList(){
     }
   });
   if(state.data.items.length===0){
-    area.innerHTML = '<div class="empty">まだ登録がありません。<br>「登録・ラベル」から物品を登録してください。</div>';
+    area.innerHTML = '<div class="empty">まだ登録がありません。<br>「登録・ラベル」から車いすを登録してください。</div>';
     return;
   }
   if(rows.length===0){
@@ -13843,7 +13837,7 @@ function renderInspBanner(){
   var ai = state.activeInspection;
   var banner = document.getElementById("inspBanner");
   if(!ai){ banner.style.display="none"; return; }
-  var scope = state.data.items.filter(function(it){ return ai.ward==="all" || it.ward===ai.ward; });
+  var scope = state.data.items.filter(function(it){ return (ai.ward==="all" || it.ward===ai.ward) && catOf(it)==="wc"; });
   var done = scope.filter(function(it){ return it.lastSeen && it.lastSeen >= ai.startedAt; }).length;
   banner.style.display = "block";
   document.getElementById("inspTitle").textContent =
@@ -13855,7 +13849,7 @@ function renderInspBanner(){
     byCat[c].total++;
     if(it.lastSeen && it.lastSeen >= ai.startedAt) byCat[c].found++;
   });
-  var parts = CAT_ORDER.filter(function(c){ return byCat[c]; }).map(function(c){
+  var parts = ["wc"].filter(function(c){ return byCat[c]; }).map(function(c){
     return CATS[c].name + " " + byCat[c].found + "/" + byCat[c].total;
   });
   document.getElementById("inspProg").textContent =
@@ -13871,7 +13865,7 @@ function renderHistory(){
     html += '<div class="hist"><div class="ht">'
       + (r.ward==="all" ? "全病棟" : esc(wardLabel(r.ward))) + "　" + esc(fmtDT(r.startedAt))
       + '　確認 ' + (r.foundIds||[]).length + " / " + (r.total||0) + " 台</div>"
-      + (r.byCat ? '<div class="note">内訳: ' + CAT_ORDER.filter(function(c){ return r.byCat[c]; }).map(function(c){ return CATS[c].name + " " + r.byCat[c].found + "/" + r.byCat[c].total; }).join(" ・ ") + '</div>' : "")
+      + (r.byCat ? '<div class="note">内訳: ' + ["wc"].filter(function(c){ return r.byCat[c]; }).map(function(c){ return CATS[c].name + " " + r.byCat[c].found + "/" + r.byCat[c].total; }).join(" ・ ") + '</div>' : "")
       + ((r.missingIds && r.missingIds.length)
           ? '<div class="hmiss">未確認: ' + r.missingIds.map(esc).join("、") + '</div>'
           : '<div class="note">未確認なし</div>')
@@ -14085,13 +14079,13 @@ function handleScannedId(raw, source){
       return;
     }
     if(state.lendDest && knownWards().indexOf(state.lendDest) >= 0 && it.ward === state.lendDest){
-      showFeedback("warn", id, "貸し先と同じ病棟（"+wardLabel(it.ward)+"）の物品です。別の物品を読んでください", false, 2200);
+      showFeedback("warn", id, "貸し先と同じ病棟（"+wardLabel(it.ward)+"）の車いすです。別の車いすを読んでください", false, 2200);
       beep(220);
       return;
     }
     /* 貸し元は選択中の病棟です。それ以外の病棟の物品は貸し出しに使えません */
     if(state.homeWard && it.ward !== state.homeWard){
-      showFeedback("warn", id, "選択中の病棟（"+wardLabel(state.homeWard)+"）の物品ではありません（この物品は"+wardLabel(it.ward)+"の物品です）。別の物品を読んでください", false, 2400);
+      showFeedback("warn", id, "選択中の病棟（"+wardLabel(state.homeWard)+"）の車いすではありません（この車いすは"+wardLabel(it.ward)+"の物品です）。別の物品を読んでください", false, 2400);
       beep(220);
       return;
     }
@@ -14569,11 +14563,11 @@ document.getElementById("fbBtn").addEventListener("click", function(){
    答えは従来フォームの入力欄に書き写してから「保存する」と同じ処理で保存するので、
    データの形・IDの決まり・ラベルの出方はフォーム登録と完全に同じです。
    途中でやめても、最後の「登録する」を押すまでは何も保存されません。 */
-var wiz = {idx: 0, steps: ["cat"], ans: {}};
+var wiz = {idx: 0, steps: ["ward","id","maker","type","status","summary"], ans: {cat: "wc"}};
 
 function wizStepsFor(cat){
-  if(!cat) return ["cat"];
-  var s = ["cat", "ward"];
+  if(!cat) cat = "wc";
+  var s = ["ward"];
   /* 床頭台・ベッドは番号の中に種類が入る（例: 電5、床TV有3）ため、種類を先に聞きます */
   if(cat === "st" || cat === "bd") s.push("type");
   s.push("id", "maker");
@@ -14597,7 +14591,7 @@ function wizMakersFor(cat){
   return out.sort(function(a, b){ return a.localeCompare(b, "ja"); });
 }
 function wizReset(){
-  wiz = {idx: 0, steps: ["cat"], ans: {status: "normal"}};
+  wiz = {idx: 0, steps: wizStepsFor("wc"), ans: {status: "normal", cat: "wc"}};
   wizRender();
 }
 function wizGo(stepName){
@@ -14957,7 +14951,7 @@ importFile.addEventListener("change", function(){
    記録の持ち方は従来の貸し出しと同じ loanTo / loanAt で、置き場所は変えていません。
    登録すると、貸し先が病棟のときはその病棟の一覧にも
    「○月○日から ○階から貸し出し中」と出て、貸し元の一覧では「貸し出し中（○○へ）」のままです。
-   返却は「物品貸し出し一覧」の「返却する」で行います（returnItem）。 */
+   返却は「車いす貸し出し一覧」の「返却する」で行います（returnItem）。 */
 function startLend(){
   state.lendDest = null;
   state.lendItemId = null;
@@ -14997,7 +14991,7 @@ function gotoLendScan(){
   state.lendItemId = null;
   state.lendCapture = true;
   document.getElementById("lendBannerTitle").textContent =
-    "貸し出し（"+loanDestLabel(state.lendDest)+"へ）: 物品のQRを読んでください";
+    "貸し出し（"+loanDestLabel(state.lendDest)+"へ）: 車いすのQRを読んでください";
   document.getElementById("lendBanner").style.display = "block";
   switchView("view-scan");
 }
@@ -15013,7 +15007,7 @@ function renderLendConfirm(){
   state.lendCapture = false;
   document.getElementById("lendBanner").style.display = "none";
   var rows = [
-    ["物品", it.id + "　" + dispName(it) + (labelSub(it) ? "（"+labelSub(it)+"）" : "")],
+    ["車いす", it.id + "　" + dispName(it) + (labelSub(it) ? "（"+labelSub(it)+"）" : "")],
     ["貸し元", wardLabel(it.ward)],
     ["貸し先", loanDestLabel(state.lendDest)],
     ["貸し出し日", fmtDateJP(Date.now())]
@@ -15056,15 +15050,15 @@ document.getElementById("btnLendFreeGo").addEventListener("click", function(){
   gotoLendScan();
 });
 
-/* ================= 描画: 物品貸し出し一覧 ================= */
+/* ================= 描画: 車いす貸し出し一覧 ================= */
 /* 貸し出し中の物品を、貸し元 → 貸し先と貸し出し日つきでまとめて出します。
    「返却する」は従来の貸し出し画面と同じ returnItem を使います。 */
 function renderLoansPage(){
   var area = document.getElementById("loansArea");
   if(area){
-    var loans = state.data.items.filter(function(it){ return it.loanTo; });
+    var loans = state.data.items.filter(function(it){ return it.loanTo && catOf(it)==="wc"; });
     if(loans.length===0){
-      area.innerHTML = '<div class="note">貸し出し中の物品はありません。</div>';
+      area.innerHTML = '<div class="note">貸し出し中の車いすはありません。</div>';
     } else {
       var html = "";
       loans.forEach(function(it){
@@ -15086,7 +15080,7 @@ function renderLoansPage(){
   }
   var cnt = document.getElementById("homeLoanCount");
   if(cnt){
-    var n = state.data.items.filter(function(it){ return it.loanTo; }).length;
+    var n = state.data.items.filter(function(it){ return it.loanTo && catOf(it)==="wc"; }).length;
     cnt.textContent = n ? "（貸し出し中 " + n + "件）" : "";
   }
 }
