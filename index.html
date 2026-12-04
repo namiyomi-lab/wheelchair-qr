@@ -678,8 +678,8 @@ section.view{display:none!important;}
 /* ================= 状態と保存 ================= */
 /* データの形は { items: 物品の一覧, inspections: 点検の履歴, tombstones: 削除の記録} です。
 まず端末の中（localStorage）に保存し、つながればクラウド（Firebase）とも同期します。 */
-var LS_KEY = "wheelchair_qr_data_v1";
-var LS_INSP = "wheelchair_qr_active_insp_v1";
+var LS_KEY = "wheelchair_qr_data_v2";
+var LS_INSP = "wheelchair_qr_active_insp_v2";
 var CONFIRM_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 「確認済み」とみなす期間（7日）
 
 function emptyData(){ return {version:1, items:[], inspections:[], tombstones:{}}; }
