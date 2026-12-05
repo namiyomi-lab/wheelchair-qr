@@ -23,11 +23,34 @@
 発行済みと重なる範囲は警告して作れない。車いすには登録項目「生地（レザー／布）」も追加した。
 追記: 車いすの分類が確定。種類は普通型／チルド／リクライニングの3つ（電動・手動は車いすから外した）。
 表示は「メーカー・種類・生地」の組み合わせで、普通型は必ず「普」と略す。
+追記: ベッドの種類が確定。手動／電動／catchⅢ／牽引の4つ（「キャッチIII」「その他」は廃止）。
+追記: 一覧表示用の「登録番号」を導入。登録した順に、同じ組み合わせごとに病院全体で
+1,2,3…と通し番号を振り、登録レコードに seq として保存する（削除しても欠番のまま繰り上げない）。
+組み合わせは、車いす=メーカー・種類・生地、ベッド=種類のみ。一覧では
+「階：組み合わせ＋番号」（例: 4階：KAWAMURA・普・レザー1／4階：電動1）の形で出す。
+バーコード（WC-/BD-）自体は階に紐づかず、登録時に病棟（階）を選ぶのは従来どおり。
+画面表示の区分名は「車いす」に統一した（「車椅子」表記は廃止）。
+追記: 連続登録の流れを導入。「登録中の階」を端末に保持し、未登録コードを読むとその階で
+登録画面が開き、保存すると読み取り画面に戻る（階が変わるときだけ切り替える）。
+スキャン画面の上の帯で登録中の階の確認・切替ができる。保存した階が登録中の階になる。
+追記: 登録済み一覧は階ごとのグループ表示に変更。見出しは階名だけ（台数や種類別の
+内訳は出さない）。表示の主役は各行の「組み合わせ＋番号」（連番）で、バーコード番号と
+状態を小さく添える。並びは「階 → 種類 → 登録番号」の固定順（従来の並べ替えセレクタは廃止）。
+追記: ラベルのレイアウトが確定。「名前／バーコード／数字（バーコードのすぐ下）」の
+3段だけにし、下に区分名（車いす／ベッド）の段は置かない。数字はバーコードに寄せ、
+カード・画像シートとも縦を詰めた。一括印刷で作るラベルも同じ形。
+追記: JAN（EAN-13）ラベルの数字の置き方が確定。数字は本体バーの下、ガードバーの
+延長ゾーンの中に置き、各数字は自分の7モジュールセルの中央に置くので、中央の
+ガードバーにも数字は重ならない。先頭の数字は左の余白ゾーン。名前の文字の大きさは
+数字と同じくらいにそろえる（大きくしない）。
+追記: 貸出ポスター用の開き方を追加。URLに ?mode=loan を付けると、病棟選択を出さず
+貸出フローから始まる（貸出は階で分けない共通フロー）。貸出モードでは、貸出先を
+選ぶ前に貸し出し中の物品のバーコードを読むと、そのまま返却になる。
 このファイルから build.py が本番用の index.html を作ります。
 本番を直したいときも、直すのはこのファイル側です。
 
 
-車椅子とベッドにバーコードシールを貼り、
+車いすとベッドにバーコードシールを貼り、
 読み取るだけで「ある／ない／修理中／最後にいつ確認したか」を管理します。
 
 物品を他の病棟へ貸し出し・返却できます。貸し出しは物品の記録に
@@ -168,10 +191,14 @@ display:flex; align-items:center; gap:10px; flex-wrap:wrap; background:#fff;
 border-bottom:1px solid var(--line); padding:8px 2px;
 line-height:1.45;
 }
-.row .rid{font-size:22px; font-weight:700; letter-spacing:.02em; min-width:64px; font-variant-numeric:tabular-nums;}
+.row .rid{font-size:12px; font-weight:600; letter-spacing:.02em; color:var(--sub); font-variant-numeric:tabular-nums; white-space:nowrap;}
 .row .rid[data-edit]{cursor:pointer;}
 .row .rmid{flex:1; min-width:0;}
+.row .rcombo{font-size:16px; font-weight:700; letter-spacing:.02em; margin-right:8px;}
 .row .rmemo{font-size:13px; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
+/* 一覧の階グループ見出し（階名だけ。台数・内訳は出さない） */
+.ward-group-head{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; padding:14px 2px 6px; border-bottom:2px solid var(--ink);}
+.ward-group-head .wg-name{font-size:17px; font-weight:800; letter-spacing:.04em;}
 .row .rseen{font-size:13px; color:var(--sub); margin-left:10px; white-space:nowrap;}
 /* 状態の印: 淡い色の面はやめ、「色の文字＋小さな点」で示します */
 .badge{display:inline-flex; align-items:center; font-size:12px; font-weight:700; letter-spacing:.06em; padding:2px 0;}
@@ -310,12 +337,14 @@ textarea{min-height:64px; line-height:1.6;}
 .form-row{display:flex; gap:12px;}
 .form-row>div{flex:1;}
 /* ラベル */
+/* ラベル: 本人の確定で「名前／バーコード／数字（バーコードのすぐ下）」の3段だけ。
+   下に区分名などの余分な段は置かず、縦を詰めます */
 .label-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px;}
-.label-card{background:#fff; border:1px dashed var(--line-strong); border-radius:6px; padding:12px; text-align:center;}
-.label-card canvas{width:100%; max-width:300px; height:auto; display:block; margin:4px auto 0;}
+.label-card{background:#fff; border:1px dashed var(--line-strong); border-radius:6px; padding:8px 10px; text-align:center;}
+.label-card canvas{width:100%; max-width:300px; height:auto; display:block; margin:2px auto 0;}
 .label-card .lid{font-size:30px; font-weight:700; line-height:1.15; letter-spacing:.02em;}
 .label-card .lhead{font-size:16px; font-weight:700; line-height:1.35; letter-spacing:.03em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
-.label-card .lhead .lcode{font-weight:400; margin-left:.55em;}
+.label-card .lcode{display:block; font-size:16px; font-weight:600; letter-spacing:.1em; line-height:1.2; margin-top:2px;}
 .label-card .lward{font-size:13px; color:var(--sub);}
 .label-card .lmemo{font-size:11px; color:var(--sub); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 .label-card .lmaker{font-size:15px; font-weight:600; margin:2px 0 6px;}
@@ -409,14 +438,7 @@ section.view{display:none!important;}
     <div class="chips" id="catChips"></div>
     <div class="chips" id="fabricChips"></div>
     <div class="chips" id="wardChips"></div>
-    <div class="sortbar">並べ替え
-      <select id="sortSel">
-        <option value="id">番号順</option>
-        <option value="maker">メーカー順</option>
-        <option value="type">種類順</option>
-        <option value="status">状況順（修理中から）</option>
-      </select>
-    </div>
+    <!-- 並びは「階 → 種類 → 登録番号」の固定順です（階ごとにグループ見出しが付きます） -->
     <div id="listArea"></div>
 
     <div class="card mt">
@@ -468,6 +490,7 @@ section.view{display:none!important;}
       <div class="note" style="margin:12px 0 4px;">病棟以外（外来・検査室・他施設など）へ貸し出すときは、こちらに書いてください。書いた内容がそのまま貸出先になります。</div>
       <input type="text" id="lendFreeTo" placeholder="貸出先を自由に書く（例: 外来）" autocomplete="off">
       <button class="btn primary block mt" id="btnLendFreeGo" disabled>この貸出先で進む</button>
+      <button class="btn ghost block mt" id="btnLendReturnScan" style="display:none;">返却する（バーコードを読むだけ）</button>
       <button class="btn ghost block mt" id="btnLendQuit1">やめる</button>
     </div>
     <div class="card" id="lendStep3" style="display:none;">
@@ -492,6 +515,16 @@ section.view{display:none!important;}
     <div class="loan-banner" id="lendBanner" style="display:none;">
       <div class="t" id="lendBannerTitle">貸し出し: バーコードを読んでください</div>
       <button class="btn ghost block" id="btnLendCancel">貸し出しをやめる</button>
+    </div>
+    <!-- 連続登録の帯: 未登録のバーコードを読むと「登録中の階」で登録画面が開きます。
+         保存するとこの画面に戻るので、階が変わるときだけ切り替えてください -->
+    <div class="card" id="regWardBar">
+      <div style="font-weight:800; margin-bottom:8px;">登録中の階: <span id="regWardLabel">―</span></div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <select id="regWardSel" style="flex:1; min-width:140px;"></select>
+        <button class="btn ghost" id="btnRegWardSet">この階で登録する</button>
+      </div>
+      <div class="note mt">未登録のバーコードを読むと、この階の物品として登録画面が開きます。保存すると読み取りに戻るので、次々と登録できます。階が変わるときだけ切り替えてください。</div>
     </div>
     <div class="scan-hero">
       <div id="liveArea" style="display:none;">
@@ -565,10 +598,10 @@ section.view{display:none!important;}
 
     <!-- 従来のフォーム（修正のときだけ表示されます。通常の登録は上のウィザードから） -->
     <div class="card" id="regFormCard">
-      <div style="font-weight:800; font-size:17px;" id="formTitle">車椅子を登録</div>
+      <div style="font-weight:800; font-size:17px;" id="formTitle">車いすを登録</div>
       <label class="flabel">なにを登録するか（タブで切り替え）</label>
       <div class="chips" id="catTabs" style="margin:2px 0 4px;">
-        <button type="button" class="chip active" data-regcat="wc">車椅子</button>
+        <button type="button" class="chip active" data-regcat="wc">車いす</button>
         <button type="button" class="chip" data-regcat="bd">ベッド</button>
       </div>
       <input type="hidden" id="fCat" value="wc">
@@ -638,7 +671,7 @@ section.view{display:none!important;}
           <div>
             <label class="flabel" style="margin-top:0;">区分</label>
             <select class="fsel" id="bulkCat">
-              <option value="wc">車椅子（WC-）</option>
+              <option value="wc">車いす（WC-）</option>
               <option value="bd">ベッド（BD-）</option>
             </select>
           </div>
@@ -741,12 +774,15 @@ var state = {
   shared: false,
   mode: "standalone", // "standalone" | "server"（母艦PC） | "cloud"（Firebase）
   homeWard: null,      // トップ画面で選んだ病棟（この端末での前提の病棟）
+  regWard: null,       // 連続登録中の階（未登録コードを読むとこの階で登録画面が開く。端末に保持）
+  regFromScan: false,  // 登録画面が読み取りから開かれたか（保存後に読み取りへ戻るため）
   filterWard: "all",
   catFilter: "all",
   fabricFilter: "all",
   activeInspection: null,
   recent: [],  // {id, at, ok}
-  lendCapture: false,  // 貸出（対話式）でQRの読み取り待ちかどうか
+  lendCapture: false,  // 貸出（対話式）でバーコードの読み取り待ちかどうか
+  loanMode: false,     // ?mode=loan（貸出ポスターのQR）で開いた貸出専用モードかどうか
   lendDest: null,      // 貸出（対話式）で選んだ貸し先（病棟の値か、自由入力の文字列）
   lendItemId: null     // 貸出（対話式）で読み取れた物品のID
 };
@@ -934,6 +970,43 @@ document.getElementById("wgCancel").addEventListener("click", function(){
 });
 document.getElementById("hdrWardBtn").addEventListener("click", openWardGate);
 
+/* ================= 連続登録（登録中の階） ================= */
+/* バーコードを全台に貼ったあと、次々読み取って登録する現場の流れのための仕組みです。
+   「登録中の階」は端末に保持され、未登録コードを読むとその階で登録画面が開きます。
+   保存すると読み取り画面に戻るので、階が変わるときだけ切り替えれば連続登録できます。
+   点検モードが病棟を保持するのと同じ考え方です。 */
+var LS_REG_WARD = "wheelchair_qr_reg_ward_v1";
+try{ state.regWard = localStorage.getItem(LS_REG_WARD) || null; }catch(e){}
+/* いま効いている登録中の階（未設定なら選択中の病棟にフォールバック） */
+function regWardVal(){ return state.regWard || state.homeWard || ""; }
+function setRegWard(w){
+  if(!w) return;
+  state.regWard = w;
+  try{ localStorage.setItem(LS_REG_WARD, w); }catch(e){}
+  rememberWard(w);
+  renderRegWardBar();
+}
+/* スキャン画面の「登録中の階」の帯を描きます */
+function renderRegWardBar(){
+  var label = document.getElementById("regWardLabel");
+  var sel = document.getElementById("regWardSel");
+  if(!label || !sel) return;
+  var cur = regWardVal();
+  label.textContent = cur ? wardLabel(cur) : "（未設定）";
+  var ks = knownWards();
+  sel.innerHTML = ks.map(function(w){
+    return '<option value="'+esc(w)+'"'+(w===cur ? " selected" : "")+'>'+esc(wardLabel(w))+'</option>';
+  }).join("");
+  if(cur && ks.indexOf(cur) < 0) sel.value = "";
+}
+document.getElementById("btnRegWardSet").addEventListener("click", function(){
+  var sel = document.getElementById("regWardSel");
+  var w = sel ? sel.value : "";
+  if(!w){ showFeedback("warn", "", "階を選んでください", false, 1400); return; }
+  setRegWard(w);
+  showFeedback("ok", "", "登録中の階を " + wardLabel(w) + " にしました", false, 1200);
+});
+
 /* ================= 同期（クラウド / 母艦サーバー / 単独） =================
    優先順位: クラウド(Firebase REST) → 母艦サーバー(/api/data) → 単独。
    ただし file:// は従来どおり単独運用（ローカルコピーを勝手に共有へ繋がない）。
@@ -1002,6 +1075,9 @@ function normalizeData(d){
     if(it.cat) o.cat = String(it.cat);
     /* 生地（車いすのみの項目: レザー／布）も往復で消えないよう通します */
     if(it.fabric) o.fabric = String(it.fabric);
+    /* 登録番号（組み合わせごとの通し番号）も往復で消えないよう通します */
+    var sq = parseInt(it.seq, 10);
+    if(sq >= 1) o.seq = sq;
     if(it.lastSeen) o.lastSeen = it.lastSeen;
     /* 貸し出し情報（貸し出し中の物品だけに付く項目。ここで通さないと同期の往復で消えてしまう） */
     if(it.loanTo) o.loanTo = String(it.loanTo);
@@ -1262,8 +1338,8 @@ var STATUS_LABEL = {normal:"通常", repair:"修理中", disabled:"使用停止"
 /* 本登録で扱う区分は 車いす／ベッド の2つです（床頭台・オーバーテーブルは対象外）。
    コードは区分ごとの連番: 車いす=WC-、ベッド=BD- です */
 var CATS = {
-  wc:{name:"車椅子", types:["普通型","チルド","リクライニング"]},
-  bd:{name:"ベッド", types:["電動","手動","キャッチIII","その他"]}
+  wc:{name:"車いす", types:["普通型","チルド","リクライニング"]},
+  bd:{name:"ベッド", types:["手動","電動","catchⅢ","牽引"]}
 };
 var CAT_ORDER = ["wc","bd"];
 var CAT_PREFIX = {wc:"WC-", bd:"BD-"};
@@ -1274,13 +1350,14 @@ function catOf(it){
   if(it && it.id){ var pe = parseEquipId(it.id); if(pe && CATS[pe.cat]) return pe.cat; }
   return "wc";
 }
-/* このアプリで扱う区分は車椅子・ベッドです（一覧・集計・点検の対象はこの2つ） */
+/* このアプリで扱う区分は車いす・ベッドです（一覧・集計・点検の対象はこの2つ） */
 function isMainCat(it){ var c = catOf(it); return c==="wc" || c==="bd"; }
 function catName(it){ return CATS[catOf(it)].name; }
 function dispName(it){
   var c = catOf(it);
-  if(c==="bd") return it.type==="手動" ? "手動ベッド" : (it.type==="電動" ? "電動ベッド" : (it.type==="キャッチIII" ? "catch III" : "ベッド"));
-  return "車椅子";
+  /* ベッドは種類そのまま（手動／電動／catchⅢ／牽引）。組み合わせ表示と表記をそろえます */
+  if(c==="bd") return it.type || "ベッド";
+  return "車いす";
 }
 /* 車いすの種類の表示名です。普通型は必ず「普」と略して出します
    （旧表記の「普通」で登録されたものも「普」にそろえます） */
@@ -1292,12 +1369,41 @@ function labelSub(it){
   if(catOf(it)==="wc") return [it.maker, typeDisp("wc", it.type), it.fabric].filter(Boolean).join(" ・ ");
   return [dispName(it), it.maker].filter(Boolean).join(" ・ ");
 }
+/* 「組み合わせ」の定義です。登録番号（seq）はこの組み合わせごとに通しで振ります。
+   車いす = メーカー・種類・生地（種類は表示形＝普通型は「普」）
+   ベッド = 種類のみ（手動／電動／catchⅢ／牽引） */
+function comboLabel(it){
+  if(catOf(it)==="wc") return [it.maker, typeDisp("wc", it.type), it.fabric].filter(Boolean).join("・");
+  return it.type || "";
+}
+function comboKey(it){
+  if(catOf(it)==="wc") return "wc|" + (it.maker||"") + "|" + typeDisp("wc", it.type) + "|" + (it.fabric||"");
+  return "bd|" + (it.type||"");
+}
+/* 「組み合わせ＋番号」（例: KAWAMURA・普・レザー1／電動1）。
+   番号はレコードに保存された seq をそのまま使います（表示のたびに数え直しません） */
+function comboWithSeq(it){
+  var s = (it.seq != null && it.seq !== "") ? String(it.seq) : "";
+  return comboLabel(it) + s;
+}
+/* 一覧に出す登録表示: 「階：組み合わせ＋番号」（例: 4階：KAWAMURA・普・レザー1／4階：電動1） */
+function regLabel(it){
+  return wardLabel(it.ward) + "：" + comboWithSeq(it);
+}
+/* その組み合わせの次の登録番号です（登録済みの最大＋1。欠番は繰り上げません） */
+function nextSeqFor(rec){
+  var k = comboKey(rec), m = 0;
+  state.data.items.forEach(function(x){
+    if(comboKey(x) === k && (x.seq||0) > m) m = x.seq||0;
+  });
+  return m + 1;
+}
 function qrColorFor(it){
   var c = catOf(it);
   if(c==="bd"){
     if(it.type==="電動") return "#C2410C";
     if(it.type==="手動") return "#7E22CE";
-    if(it.type==="キャッチIII") return "#DC2626";
+    if(it.type==="catchⅢ") return "#DC2626";
     return "#000000";
   }
   return "#000000";
@@ -1314,13 +1420,13 @@ function parseEquipId(id){
   if(mj = t.match(/^BD-\d+$/)) return {cat:"bd", type:""};
   if(mj = t.match(/^電\d+$/)) return {cat:"bd", type:"電動"};
   if(mj = t.match(/^手\d+$/)) return {cat:"bd", type:"手動"};
-  if(mj = t.match(/^C(Ⅲ|III)\d+$/)) return {cat:"bd", type:"キャッチIII"};
+  if(mj = t.match(/^C(Ⅲ|III)\d+$/)) return {cat:"bd", type:"catchⅢ"};
   var m = t.match(/^(BD-E|BD-M|BD-C|BD)-(\d+)$/);
   if(!m) return null;
   var p = m[1];
   if(p==="BD-E") return {cat:"bd", type:"電動"};
   if(p==="BD-M") return {cat:"bd", type:"手動"};
-  if(p==="BD-C") return {cat:"bd", type:"キャッチIII"};
+  if(p==="BD-C") return {cat:"bd", type:"catchⅢ"};
   return {cat:"bd", type:""};
 }
 
@@ -1417,22 +1523,7 @@ function inspStateOf(it){
 }
 function renderList(){
   var area = document.getElementById("listArea");
-  var sortKey = "id";
-  try{ sortKey = localStorage.getItem("wheelchair_qr_sort")||"id"; }catch(e){}
-  var list = state.data.items.slice().sort(function(a,b){
-    function emptyLast(x,y){ if(!x && y) return 1; if(x && !y) return -1; return 0; }
-    if(sortKey==="maker"){
-      var em = emptyLast(a.maker, b.maker); if(em) return em;
-      var cm = String(a.maker||"").localeCompare(String(b.maker||""), "ja"); if(cm) return cm;
-    }else if(sortKey==="type"){
-      var et = emptyLast(a.type, b.type); if(et) return et;
-      var ct = String(a.type||"").localeCompare(String(b.type||""), "ja"); if(ct) return ct;
-    }else if(sortKey==="status"){
-      var rank = {repair:0, disabled:1, normal:2};
-      var ds = (rank[a.status]!=null?rank[a.status]:2) - (rank[b.status]!=null?rank[b.status]:2); if(ds) return ds;
-    }
-    return idSortKey(a.id)-idSortKey(b.id);
-  });
+  var list = state.data.items.slice();
   if(state.catFilter !== "all") list = list.filter(function(it){ return catOf(it)===state.catFilter; });
   if(state.fabricFilter !== "all") list = list.filter(function(it){ return catOf(it)==="wc" && it.fabric===state.fabricFilter; });
   /* 貸し出し中の物品は、貸出先の病棟の一覧にも「貸し出し中（○階から）」として追加で出します。
@@ -1453,9 +1544,35 @@ function renderList(){
     area.innerHTML = '<div class="empty">この条件の登録はありません。</div>';
     return;
   }
+  /* 階ごとにグループ化します。並びは「階 → 種類（組み合わせ）→ 登録番号」の固定順です。
+     他病棟から貸し出し中の行は、貸出先（絞り込み中の病棟）のグループに入ります */
+  function groupWardOf(r){ return r.loanCtx==="in" ? state.filterWard : r.it.ward; }
+  function wardOrderKey(w){
+    var s = String(w == null ? "" : w);
+    if(/^\d+$/.test(s)) return [0, parseInt(s, 10), ""];
+    var pi = PRESET_WARD_VALUES.indexOf(s);
+    return [1, pi >= 0 ? pi : 999, s];
+  }
+  rows.sort(function(a, b){
+    var ka = wardOrderKey(groupWardOf(a)), kb = wardOrderKey(groupWardOf(b));
+    if(ka[0] !== kb[0]) return ka[0] - kb[0];
+    if(ka[1] !== kb[1]) return ka[1] - kb[1];
+    var cw = String(ka[2]).localeCompare(String(kb[2]), "ja"); if(cw) return cw;
+    var cc = comboLabel(a.it).localeCompare(comboLabel(b.it), "ja"); if(cc) return cc;
+    var ds = (a.it.seq||0) - (b.it.seq||0); if(ds) return ds;
+    return idSortKey(a.it.id) - idSortKey(b.it.id);
+  });
   var html = "";
+  var curGroup = null;
   rows.forEach(function(r){
     var it = r.it;
+    var gw = groupWardOf(r);
+    if(gw !== curGroup){
+      curGroup = gw;
+      /* 見出しは階名だけです。台数や種類別の内訳は出しません。
+         表示の主役は、各行の「組み合わせ＋番号」（連番）です */
+      html += '<div class="ward-group-head"><span class="wg-name">'+esc(wardLabel(gw))+'</span></div>';
+    }
     var seen = relSeen(it.lastSeen);
     var ins = inspStateOf(it);
     var rowCls = ins==="done" ? " insp-done" : (ins==="missing" ? " insp-missing" : "");
@@ -1463,15 +1580,15 @@ function renderList(){
              : (ins==="missing" ? '<span class="mark" style="color:var(--bad);">!</span>' : '<span class="mark"></span>');
     html += '<div class="row'+rowCls+'">'
       + mark
-      + '<div class="rid" data-edit="'+esc(it.id)+'" title="タップで修正">'+esc(it.id)+'</div>'
       + '<div class="rmid">'
-      +   '<div>' + (catOf(it)!=="wc" ? '<span class="badge" style="color:#2E5A88;">'+dispName(it)+'</span> ' : '') + '<span class="badge '+it.status+'">'+STATUS_LABEL[it.status]+'</span> '
+      +   '<div><span class="rcombo" data-edit="'+esc(it.id)+'" title="タップで修正">'+esc(comboWithSeq(it))+'</span>'
+      +   '<span class="badge '+it.status+'">'+STATUS_LABEL[it.status]+'</span> '
       +   '<span class="badge '+seen.cls+'">'+seen.label+'</span>'
       +   (r.loanCtx==="out" ? ' <span class="badge loan">貸し出し中（'+esc(loanDestLabel(it.loanTo))+'へ）</span>' : '')
       +   (r.loanCtx==="in" ? ' <span class="badge loan">'+(it.loanAt ? esc(fmtDateJP(it.loanAt))+'から ' : '')+esc(wardLabel(it.ward))+'から貸し出し中</span>' : '')
       +   '<span class="rseen">最終確認: '+(it.lastSeen ? esc(fmtDT(it.lastSeen)) : "まだありません")+'</span>'
       +   '</div>'
-      +   (((catOf(it)==="wc" ? labelSub(it) : (it.maker||"")) || it.memo) ? '<div class="rmemo">'+esc([catOf(it)==="wc" ? labelSub(it) : (it.maker||""), it.memo||""].filter(Boolean).join(" ・ "))+'</div>' : '')
+      +   '<div class="rmemo">'+esc(it.id)+(it.memo ? ' ・ '+esc(it.memo) : '')+'</div>'
       + '</div>'
       + '<select class="status-sel" data-status-for="'+esc(it.id)+'">'
       +   '<option value="normal"'+(it.status==="normal"?" selected":"")+'>通常</option>'
@@ -1642,7 +1759,74 @@ function labelHead(it){
   if(num.length < 2) num = "0" + num;
   return name + " No." + num;
 }
+/* ================= JAN（EAN-13）の描画 =================
+   商品JANと同じ形に描きます。数字の置き方が肝心です:
+   - 数字は本体バーの下の段（ガードバーの延長ゾーン）の中に置く
+   - 各数字は、自分の7モジュールセルの真ん中に置く。左グループ（2〜7桁目）は
+     中央ガードバーより左、右グループ（8〜13桁目）は右に収まるので、
+     中央ガードバーに数字が重なることはない
+   - 先頭の数字は、左の余白ゾーンに置く
+   - 両端と中央のガードバーだけが、数字の段まで長く伸びる */
+var EAN_L = ["0001101","0011001","0010011","0111101","0100011","0110001","0101111","0111011","0110111","0001011"];
+var EAN_G = ["0100111","0110011","0011011","0100001","0011101","0111001","0000101","0010001","0001001","0010111"];
+var EAN_R = ["1110010","1100110","1101100","1000010","1011100","1001110","1010000","1000100","1001000","1110100"];
+var EAN_PARITY = ["LLLLLL","LLGLGG","LLGGLG","LLGGGL","LGLLGG","LGGLLG","LGGGLL","LGLGLG","LGLGGL","LGGLGL"];
+function ean13CheckDigit(d12){
+  var s = 0;
+  for(var i = 0; i < 12; i++){ var d = +d12[i]; s += (i % 2 === 0) ? d : d * 3; }
+  return String((10 - (s % 10)) % 10);
+}
+/* 12桁（検査数字なし）または13桁の数字コードなら {code: 13桁, pattern: 95モジュール} を返し、
+   それ以外（WC-などの英字コード、検査数字が合わないもの）は null を返します */
+function ean13Pattern(code){
+  var t = String(code || "").replace(/\D/g, "");
+  if(String(code || "").replace(/\s/g, "") !== t) return null;
+  if(t.length === 12) t += ean13CheckDigit(t);
+  if(t.length !== 13) return null;
+  if(ean13CheckDigit(t.slice(0, 12)) !== t[12]) return null;
+  var parity = EAN_PARITY[+t[0]];
+  var pat = "101";
+  for(var i = 1; i <= 6; i++) pat += (parity[i - 1] === "L" ? EAN_L : EAN_G)[+t[i]];
+  pat += "01010";
+  for(var j = 7; j <= 12; j++) pat += EAN_R[+t[j]];
+  pat += "101";
+  return {code: t, pattern: pat};
+}
+/* JANを (x, y) から描きます。mw=1モジュールの幅、mainH=本体バーの高さ、
+   digitPx=数字の文字の大きさ。数字の段の高さは digitPx の約1.25倍です */
+function drawJan(ctx, jan, x, y, mw, mainH, digitPx){
+  var pat = jan.pattern, code = jan.code;
+  var extH = Math.round(digitPx * 1.25);
+  ctx.fillStyle = "#000000";
+  for(var i = 0; i < 95; i++){
+    if(pat[i] !== "1") continue;
+    /* ガードバー（両端の3本と中央の5本）だけ数字の段まで伸ばします */
+    var isGuard = i < 3 || (i >= 45 && i < 50) || i >= 92;
+    ctx.fillRect(x + i * mw, y, mw + 0.5, mainH + (isGuard ? extH : 0));
+  }
+  ctx.font = digitPx + "px Arial, sans-serif";
+  ctx.textAlign = "center";
+  var baseY = y + mainH + digitPx * 0.98;
+  /* 先頭の数字は左の余白ゾーンの中央 */
+  ctx.fillText(code[0], x - 3.5 * mw, baseY);
+  /* 左グループ: セルは開始ガードの直後から中央ガードの手前まで */
+  for(var a = 1; a <= 6; a++) ctx.fillText(code[a], x + (3 + (a - 1) * 7 + 3.5) * mw, baseY);
+  /* 右グループ: セルは中央ガードの直後から終了ガードの手前まで */
+  for(var b = 7; b <= 12; b++) ctx.fillText(code[b], x + (50 + (b - 7) * 7 + 3.5) * mw, baseY);
+}
 function drawLabel(canvas, it){
+  /* JANコード（13桁の数字）のラベルは、数字まで含めてバーコード側に描きます。
+     戻り値が true のときは、数字は描画済みなので下の段には出しません */
+  var jan = ean13Pattern(it.id);
+  if(jan){
+    var mw = 3, quiet = 7, mainH = 104, digitPx = 19;
+    canvas.width = (95 + quiet * 2) * mw;
+    canvas.height = Math.round(mainH + digitPx * 1.3);
+    var jctx = canvas.getContext("2d");
+    jctx.fillStyle = "#FFFFFF"; jctx.fillRect(0, 0, canvas.width, canvas.height);
+    drawJan(jctx, jan, quiet * mw, 0, mw, mainH, digitPx);
+    return true;
+  }
   /* バーコード（CODE128）を描きます。中身はID（コード）文字列そのものです */
   try{
     JsBarcode(canvas, String(it.id), {format:"CODE128", displayValue:false, margin:10, width:3, height:150, background:"#FFFFFF", lineColor:"#000000"});
@@ -1653,19 +1837,27 @@ function drawLabel(canvas, it){
     ctx.fillStyle = "#000000"; ctx.font = "700 44px sans-serif"; ctx.textAlign = "center";
     ctx.fillText(String(it.id), 200, 90);
   }
+  return false;
 }
 function buildLabelCard(it){
+  /* ラベルは3段だけ: 1段目=名前、2段目=バーコード、3段目=数字（バーコードのすぐ下）。
+     下に区分名などの段は置きません（本人の確定レイアウト） */
   var card = document.createElement("div");
   card.className = "label-card";
   var head = document.createElement("div");
   head.className = "lhead";
   var nm = document.createElement("span"); nm.textContent = labelHead(it);
-  var cd = document.createElement("span"); cd.className = "lcode"; cd.textContent = it.id;
-  head.appendChild(nm); head.appendChild(cd);
+  head.appendChild(nm);
   card.appendChild(head);
   var cv = document.createElement("canvas");
-  drawLabel(cv, it);
+  var digitsInCanvas = drawLabel(cv, it);
   card.appendChild(cv);
+  /* JANのときは数字はバーコードの段に描き込まれているので、3段目の数字は出しません。
+     それ以外のコードは、バーコードのすぐ下に数字の段を出します */
+  if(!digitsInCanvas){
+    var cd = document.createElement("div"); cd.className = "lcode"; cd.textContent = it.id;
+    card.appendChild(cd);
+  }
   return card;
 }
 function renderLabels(onlyIds){
@@ -1693,7 +1885,7 @@ function renderAll(){
   renderSummary(); renderCatChips(); renderFabricChips(); renderChips(); renderList();
   renderLoansPage();
   renderInspStart(); renderInspBanner(); renderHistory(); renderCompare();
-  renderRecent(); renderScanCount(); renderScanTally(); renderLabels();
+  renderRecent(); renderScanCount(); renderScanTally(); renderLabels(); renderRegWardBar();
   var dl = document.getElementById("wardList");
   /* 入力候補（登録フォーム・点検の病棟入力）も、プリセットを土台にした同じ顔ぶれです */
   dl.innerHTML = knownWards().map(function(w){ return '<option value="'+esc(w)+'">'; }).join("");
@@ -1785,6 +1977,15 @@ function handleScannedId(raw, source){
     state.recent.unshift({id:id, at:now, ok:false, msg:"未登録"});
     showFeedback("err", id, "この物品は未登録です", true, 2200);
     beep(220);
+    renderRecent();
+    return;
+  }
+  /* 貸出モード（?mode=loan）では、貸出先を選ぶ前なら、貸し出し中の物品を読むだけで
+     返却として扱います（ポスターのQRから開いた画面で、貸出も返却も読み取りだけで
+     済むようにするため）。貸出先を選んだあと（lendCapture中）は貸し出しが優先です */
+  if(state.loanMode && it.loanTo && !state.lendCapture){
+    state.recent.unshift({id:id, at:now, ok:true, msg:"返却"});
+    returnItem(id);
     renderRecent();
     return;
   }
@@ -2204,7 +2405,7 @@ var fFabric = document.getElementById("fFabric");
 fId.addEventListener("input", function(){ idDirty = true; });
 function suggestIdFor(){
   if(editingId || idDirty) return;
-  /* コードは区分ごとの連番です（車椅子: WC-001…、ベッド: BD-001…） */
+  /* コードは区分ごとの連番です（車いす: WC-001…、ベッド: BD-001…） */
   var pref = CAT_PREFIX[fCat.value];
   if(!pref) return;
   var cat = fCat.value;
@@ -2227,7 +2428,7 @@ function syncCatTabs(){
   document.querySelectorAll("#catTabs .chip").forEach(function(ch){
     ch.classList.toggle("active", ch.getAttribute("data-regcat")===fCat.value);
   });
-  fType.placeholder = fCat.value==="bd" ? "電動／手動／キャッチIII／その他" : "普通型／チルド／リクライニング";
+  fType.placeholder = fCat.value==="bd" ? "手動／電動／catchⅢ／牽引" : "普通型／チルド／リクライニング";
   /* 生地は車いすだけの項目なので、ベッドでは隠します */
   document.getElementById("fFabricWrap").style.display = fCat.value==="wc" ? "" : "none";
 }
@@ -2248,9 +2449,10 @@ document.querySelectorAll("#catTabs .chip").forEach(function(ch){
 fType.addEventListener("input", function(){ if(fCat.value!=="wc") suggestIdFor(); });
 function clearForm(){
   editingId = null; idDirty = false;
+  state.regFromScan = false;
   fCat.value="wc"; syncCatTabs();
-  /* 病棟の初期値は、トップ画面で選んでいる病棟です */
-  fWard.value=state.homeWard||""; fId.value=""; fStatus.value="normal"; fMemo.value=""; fMaker.value=""; fType.value=""; fFabric.value="";
+  /* 病棟の初期値は「登録中の階」（無ければ選択中の病棟）です */
+  fWard.value=regWardVal(); fId.value=""; fStatus.value="normal"; fMemo.value=""; fMaker.value=""; fType.value=""; fFabric.value="";
   document.getElementById("formTitle").textContent = CATS[fCat.value].name + "を登録";
   document.getElementById("btnDeleteItem").style.display = "none";
   document.getElementById("btnSaveItem").textContent = "保存する";
@@ -2263,6 +2465,7 @@ function editItem(id){
   var it = findItem(id);
   if(!it) return;
   editingId = id; idDirty = true;
+  state.regFromScan = false;
   fCat.value = catOf(it); syncCatTabs();
   fWard.value = it.ward; fId.value = it.id; fStatus.value = it.status; fMemo.value = it.memo||""; fMaker.value = it.maker||""; fType.value = it.type||""; fFabric.value = it.fabric||"";
   document.getElementById("formTitle").textContent = CATS[catOf(it)].name + "を編集: " + it.id;
@@ -2303,14 +2506,29 @@ document.getElementById("btnSaveItem").addEventListener("click", function(){
     }
     var recE = {id:id, ward:ward, cat:fCat.value, memo:fMemo.value.trim(), status:fStatus.value, maker:fMaker.value.trim(), type:fType.value.trim(), lastSeen:lastSeen, updatedAt:now};
     if(fabricVal) recE.fabric = fabricVal;
+    /* 登録番号は登録時に確定したものを引き継ぎます（編集で振り直しません）。
+       番号が無い古い記録だけ、その組み合わせの次の番号を付けます */
+    if(old && old.seq) recE.seq = old.seq;
+    else recE.seq = nextSeqFor(recE);
     state.data.items.push(recE);
   }else{
     var recN = {id:id, ward:ward, cat:fCat.value, memo:fMemo.value.trim(), status:fStatus.value, maker:fMaker.value.trim(), type:fType.value.trim(), lastSeen:null, updatedAt:now};
     if(fabricVal) recN.fabric = fabricVal;
+    /* 登録番号: 同じ組み合わせの通し番号を、登録するこの時点で確定して保存します */
+    recN.seq = nextSeqFor(recN);
     state.data.items.push(recN);
   }
-  persist(); clearForm(); renderAll();
-  if(isNew){ showJustLabel(savedItem); }
+  var fromScan = state.regFromScan;
+  persist();
+  /* 保存した階が、そのまま「登録中の階」になります（連続登録の保持） */
+  if(isNew) setRegWard(ward);
+  clearForm(); renderAll();
+  if(isNew && fromScan){
+    /* 読み取りから登録した場合は、すぐ次の読み取り待ちに戻ります（連続登録） */
+    switchView("view-scan");
+    showFeedback("ok", id, wardLabel(ward) + "に登録しました。次のバーコードを読み取ってください", false, 1800);
+  }
+  else if(isNew){ showJustLabel(savedItem); }
   else{ showFeedback("ok", id, "保存しました", false, 900); }
 });
 document.getElementById("btnDeleteItem").addEventListener("click", function(){
@@ -2328,9 +2546,12 @@ function openRegForScanned(id, pe){
   fId.value = id;
   idDirty = true;
   if(pe && pe.type) fType.value = pe.type;
+  /* 病棟は、点検中なら点検の病棟、そうでなければ「登録中の階」（連続登録の保持）です */
   var ai = state.activeInspection;
-  var w = (ai && ai.ward !== "all") ? ai.ward : (state.homeWard || "");
+  var w = (ai && ai.ward !== "all") ? ai.ward : regWardVal();
   if(w) fWard.value = w;
+  /* 読み取りから開いた登録です。保存後は読み取り画面に戻ります（連続登録） */
+  state.regFromScan = true;
   document.getElementById("formTitle").textContent = CATS[fCat.value].name + "を登録: " + id;
   /* フォームを開きます（ウィザードは閉じる） */
   document.getElementById("regFormCard").style.display = "";
@@ -2365,11 +2586,8 @@ function wizStepsFor(cat){
 function wizTypesFor(cat){
   var seen = {}, out = [];
   (CATS[cat].types || []).forEach(function(t){ if(!seen[t]){ seen[t]=true; out.push(t); } });
-  /* 車いすの種類は確定した3つ（普通型／チルド／リクライニング）だけを出します */
-  if(cat === "wc") return out;
-  state.data.items.forEach(function(it){
-    if(catOf(it) === cat && it.type && !seen[it.type]){ seen[it.type]=true; out.push(it.type); }
-  });
+  /* 種類の選択肢は確定したものだけを出します
+     （車いす: 普通型／チルド／リクライニング、ベッド: 手動／電動／catchⅢ／牽引） */
   return out;
 }
 function wizMakersFor(cat){
@@ -2433,14 +2651,15 @@ function wizRender(){
   }
   else if(step === "ward"){
     q.textContent = "どこの病棟のもの？";
-    /* 選べる病棟はトップ画面と同じ顔ぶれで、選んでいる病棟を先頭に出します */
+    /* 選べる病棟はトップ画面と同じ顔ぶれで、登録中の階を先頭に出します */
     var ws = knownWards();
-    if(state.homeWard && ws.indexOf(state.homeWard) >= 0){
-      ws = [state.homeWard].concat(ws.filter(function(w){ return w !== state.homeWard; }));
+    var rw = regWardVal();
+    if(rw && ws.indexOf(rw) >= 0){
+      ws = [rw].concat(ws.filter(function(w){ return w !== rw; }));
     }
     body.innerHTML = ws.map(function(w){
-      var isHome = state.homeWard && w === state.homeWard;
-      return '<button class="btn '+(isHome ? 'primary' : 'ghost')+' wiz-opt" data-wiz-ward="'+esc(w)+'">'+esc(wardLabel(w))+(isHome ? '（選択中の病棟）' : '')+'</button>';
+      var isHome = rw && w === rw;
+      return '<button class="btn '+(isHome ? 'primary' : 'ghost')+' wiz-opt" data-wiz-ward="'+esc(w)+'">'+esc(wardLabel(w))+(isHome ? '（登録中の階）' : '')+'</button>';
     }).join("") + '<button class="btn ghost wiz-opt" id="wizWardNew">新しい病棟を入力する</button>';
     body.querySelectorAll("[data-wiz-ward]").forEach(function(b){
       b.addEventListener("click", function(){ wiz.ans.ward = b.getAttribute("data-wiz-ward"); wizNext(); });
@@ -2764,7 +2983,20 @@ document.getElementById("btnCloseJust").addEventListener("click", function(){
 });
 
 /* ラベル画像シート（A4判・スマホ印刷用） */
+/* バーコードを (x, y, w, h) の枠に描きます。JANコードなら数字まで描き込み、
+   {jan:true, digitPx: 数字の大きさ} を返します（呼び出し側は数字を別に描きません）。
+   それ以外は従来のCODE128で、{jan:false} を返します */
 function drawBarcodeTo(ctx, text, x, y, w, h){
+  var jan = ean13Pattern(text);
+  if(jan){
+    var quiet = 7;
+    var mw = w / (95 + quiet * 2);
+    var digitPx = Math.min(h * 0.20, mw * 9);
+    var mainH = h - digitPx * 1.25;
+    ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x, y, w, h);
+    drawJan(ctx, jan, x + quiet * mw, y, mw, mainH, digitPx);
+    return {jan: true, digitPx: digitPx};
+  }
   var cv = document.createElement("canvas");
   try{
     JsBarcode(cv, String(text), {format:"CODE128", displayValue:false, margin:10, width:3, height:150, background:"#FFFFFF", lineColor:"#000000"});
@@ -2777,6 +3009,7 @@ function drawBarcodeTo(ctx, text, x, y, w, h){
   }
   ctx.fillStyle = "#FFFFFF"; ctx.fillRect(x, y, w, h);
   ctx.drawImage(cv, x, y, w, h);
+  return {jan: false, digitPx: 0};
 }
 function makeLabelSheet(items){
   var W = 1654, H = 2339, cols = 2, rows = 3, per = cols*rows;
@@ -2793,10 +3026,17 @@ function makeLabelSheet(items){
       var cx = margin + (idx%cols)*(cw+gap), cy = margin + Math.floor(idx/cols)*(ch+gap);
       ctx.strokeStyle = "#999999"; ctx.lineWidth = 3; ctx.setLineDash([18,14]);
       ctx.strokeRect(cx, cy, cw, ch); ctx.setLineDash([]);
+      /* 名前の大きさは数字と同じくらいにそろえます（大きくしません）。
+         JANのときは数字はバーコードの段に描き込まれるので、別には描きません */
+      var bcInfo = drawBarcodeTo(ctx, it.id, cx+70, cy+210, cw-140, 330);
+      var digitPx = bcInfo.jan ? bcInfo.digitPx : 56;
       ctx.fillStyle = "#222222"; ctx.textAlign = "center";
-      ctx.font = "700 62px sans-serif";
-      ctx.fillText(labelHead(it) + "  " + it.id, cx+cw/2, cy+130);
-      drawBarcodeTo(ctx, it.id, cx+70, cy+220, cw-140, 320);
+      ctx.font = "700 " + digitPx + "px sans-serif";
+      ctx.fillText(labelHead(it), cx+cw/2, cy+130);
+      if(!bcInfo.jan){
+        ctx.font = "600 " + digitPx + "px sans-serif";
+        ctx.fillText(it.id, cx+cw/2, cy+210+330+digitPx+10);
+      }
     });
     var img = document.createElement("img");
     img.src = cv.toDataURL("image/png");
@@ -2810,7 +3050,8 @@ function makeLabelSheet(items){
 }
 function makeBarcodeOnlySheet(items){
   var W = 1654, H = 2339;
-  var tileW = 530, tileH = 290, margin = 47, gap = 10;
+  /* タイルは3段（名前／バーコード／数字）だけに合わせて縦を詰めています */
+  var tileW = 530, tileH = 268, margin = 47, gap = 10;
   var cols = Math.floor((W - margin*2 + gap) / (tileW + gap));
   var rows = Math.floor((H - margin*2 + gap) / (tileH + gap));
   var per = cols * rows;
@@ -2824,13 +3065,19 @@ function makeBarcodeOnlySheet(items){
       var cx = margin + (idx%cols)*(tileW+gap), cy = margin + Math.floor(idx/cols)*(tileH+gap);
       ctx.strokeStyle = "#BBBBBB"; ctx.lineWidth = 2; ctx.setLineDash([10,8]);
       ctx.strokeRect(cx, cy, tileW, tileH); ctx.setLineDash([]);
+      /* 名前の大きさは数字と同じくらいにそろえます。
+         JANのときは数字はバーコードの段に描き込まれるので、別には描きません */
+      var bcInfo = drawBarcodeTo(ctx, it.id, cx + 20, cy + 56, tileW - 40, 150);
+      var digitPx = bcInfo.jan ? bcInfo.digitPx : 30;
       ctx.fillStyle = "#222222"; ctx.textAlign = "center";
-      ctx.font = "700 46px sans-serif";
-      ctx.fillText(labelHead(it) + "  " + it.id, cx + tileW/2, cy + 58);
-      drawBarcodeTo(ctx, it.id, cx + 20, cy + 82, tileW - 40, 150);
-      ctx.fillStyle = "#333333";
-      ctx.font = "400 30px sans-serif";
-      ctx.fillText(it.id, cx + tileW/2, cy + 82 + 150 + 42);
+      ctx.font = "700 " + digitPx + "px sans-serif";
+      ctx.fillText(labelHead(it), cx + tileW/2, cy + 42);
+      if(!bcInfo.jan){
+        /* 数字はバーコードのすぐ下に寄せます。下に区分名などの段は置きません */
+        ctx.fillStyle = "#333333";
+        ctx.font = "600 " + digitPx + "px sans-serif";
+        ctx.fillText(it.id, cx + tileW/2, cy + 56 + 150 + digitPx + 4);
+      }
     });
     var img = document.createElement("img");
     img.src = cv.toDataURL("image/png");
@@ -2916,6 +3163,9 @@ function startLend(){
     : "";
   document.getElementById("lendFreeTo").value = "";
   document.getElementById("btnLendFreeGo").disabled = true;
+  /* 貸出モード（ポスターのQRから開いたとき）だけ、返却用のボタンを出します。
+     返却は貸出先を選ばず、読み取り画面でバーコードを読むだけで済みます */
+  document.getElementById("btnLendReturnScan").style.display = state.loanMode ? "" : "none";
   renderLendWards();
   document.getElementById("lendStep1").style.display = "block";
   document.getElementById("lendStep3").style.display = "none";
@@ -2991,6 +3241,7 @@ document.getElementById("btnHomeLoans").addEventListener("click", function(){ sw
 document.getElementById("btnLoansBack").addEventListener("click", function(){ switchView("view-list"); });
 document.getElementById("btnLendCancel").addEventListener("click", function(){ cancelLend(); switchView("view-list"); });
 document.getElementById("btnLendQuit1").addEventListener("click", function(){ cancelLend(); switchView("view-list"); });
+document.getElementById("btnLendReturnScan").addEventListener("click", function(){ switchView("view-scan"); });
 document.getElementById("btnLendQuit3").addEventListener("click", function(){ cancelLend(); switchView("view-list"); });
 document.getElementById("btnLendBack").addEventListener("click", function(){ gotoLendScan(); });
 document.getElementById("btnDoLend").addEventListener("click", doLend);
@@ -3113,9 +3364,18 @@ window.WC = {
   endInspection: endInspection
 };
 renderAll();
-/* 起動したら、まずトップ画面（病棟選択）を出します。前回選んだ病棟があれば、
-   プルダウンでその病棟が選ばれた状態になっています */
-openWardGate();
+/* 貸出ポスターのQR（?mode=loan）で開いたときは、病棟選択（トップ画面）を出さずに
+   貸出フローから始まります。貸出は階で分けない共通フローです */
+var startParams = null;
+try{ startParams = new URLSearchParams(location.search); }catch(e){}
+if(startParams && startParams.get("mode") === "loan"){
+  state.loanMode = true;
+  startLend();
+}else{
+  /* 起動したら、まずトップ画面（病棟選択）を出します。前回選んだ病棟があれば、
+     プルダウンでその病棟が選ばれた状態になっています */
+  openWardGate();
+}
 /* 職種で画面を分けていた頃の選択が端末に残っていても、統合後は使わないので消しておきます */
 try{ localStorage.removeItem("wheelchair_qr_role"); }catch(e){}
 /* ================= 並べ替えセレクタ ================= */
