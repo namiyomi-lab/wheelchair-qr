@@ -13,10 +13,16 @@
 他の物品（ベッド・床頭台・オーバーテーブル）のデータは消さず、画面に出さないだけ。
 2026-12-04: 「車いすチェックとベッドチェック」に改称。ベッドも登録・点検の対象にし、
 ラベルと読み取りはQRからバーコード（CODE128）に一本化。登録データはゼロから再登録する。
-2026-12-05: 本格導入（本登録）仕様。対象は車いす／ベッド／床頭台の3区分（オーバーテーブルは対象外）。
+2026-12-05: 本格導入（本登録）仕様。対象は車いす／ベッドの2区分（床頭台・オーバーテーブルは対象外）。
 本登録データは仮登録と混ざらないよう、保存先を新しい置き場所（/wheelchair_prod）に切り替え、
 端末内の保存キーも新しくした。バーコードラベルは区分・開始番号・枚数を指定して連番で
-まとめて印刷でき、未登録のコード（WC-/BD-/ST-）を読むと、その番号のまま登録画面が開く。
+まとめて印刷でき、未登録のコード（WC-/BD-）を読むと、その番号のまま登録画面が開く。
+（当初は床頭台も区分に入れていたが、同日の本人の確定で対象外となり、区分は2つに戻した）
+追記: ラベルの追加印刷で番号が重複しないよう、作った範囲は「発行済み」としてデータに記録し
+クラウドにも同期する。開始番号の初期値は発行済み・登録済みの最大＋1の大きい方で、
+発行済みと重なる範囲は警告して作れない。車いすには登録項目「生地（レザー／布）」も追加した。
+追記: 車いすの分類が確定。種類は普通型／チルド／リクライニングの3つ（電動・手動は車いすから外した）。
+表示は「メーカー・種類・生地」の組み合わせで、普通型は必ず「普」と略す。
 このファイルから build.py が本番用の index.html を作ります。
 本番を直したいときも、直すのはこのファイル側です。
 
@@ -401,6 +407,7 @@ section.view{display:none!important;}
     </div>
 
     <div class="chips" id="catChips"></div>
+    <div class="chips" id="fabricChips"></div>
     <div class="chips" id="wardChips"></div>
     <div class="sortbar">並べ替え
       <select id="sortSel">
@@ -563,7 +570,6 @@ section.view{display:none!important;}
       <div class="chips" id="catTabs" style="margin:2px 0 4px;">
         <button type="button" class="chip active" data-regcat="wc">車椅子</button>
         <button type="button" class="chip" data-regcat="bd">ベッド</button>
-        <button type="button" class="chip" data-regcat="st">床頭台</button>
       </div>
       <input type="hidden" id="fCat" value="wc">
       <label class="flabel">病棟（例: 4・ICU）</label>
@@ -583,6 +589,14 @@ section.view{display:none!important;}
       <label class="flabel">種類</label>
       <input type="text" id="fType" placeholder="例: 普通" list="typeList">
       <datalist id="typeList"></datalist>
+      <div id="fFabricWrap">
+        <label class="flabel">生地（車いすのみ）</label>
+        <select class="fsel" id="fFabric">
+          <option value="">未選択</option>
+          <option value="レザー">レザー</option>
+          <option value="布">布</option>
+        </select>
+      </div>
       <label class="flabel">メモ（特徴・置き場所など）</label>
       <textarea id="fMemo" placeholder="例: 大型・酸素ボンベ架あり"></textarea>
       <div class="mt" style="display:flex; gap:8px; flex-wrap:wrap;">
@@ -619,14 +633,13 @@ section.view{display:none!important;}
       <div class="note mt">上のタブで選んだ種類のラベルが出ます。パソコンからは「ラベルを印刷する」が使えます。スマホでは印刷が白紙になることがあるため、「ラベル画像を作る」で画像にして、写真アプリから印刷してください。バーコードの中身はID（コード）文字列そのものです。</div>
       <div style="border-top:1px solid var(--line); margin-top:16px; padding-top:14px;">
         <div style="font-weight:800; margin-bottom:6px;">連番ラベルをまとめて作る（本登録用）</div>
-        <div class="note" style="margin-bottom:8px;">まだ登録していない番号のラベルを先に印刷して、現場で貼ってから読み取って登録します。ここで作っただけでは登録になりません。読まなかったラベルは未使用のまま残ります。</div>
+        <div class="note" style="margin-bottom:8px;">まだ登録していない番号のラベルを先に印刷して、現場で貼ってから読み取って登録します。ここで作っただけでは登録になりません。読まなかったラベルは未使用のまま残ります。作った番号は「発行済み」として記録され（クラウドにも同期されます）、同じ番号のラベルは二度と作れません。</div>
         <div class="form-row">
           <div>
             <label class="flabel" style="margin-top:0;">区分</label>
             <select class="fsel" id="bulkCat">
               <option value="wc">車椅子（WC-）</option>
               <option value="bd">ベッド（BD-）</option>
-              <option value="st">床頭台（ST-）</option>
             </select>
           </div>
           <div>
@@ -640,6 +653,7 @@ section.view{display:none!important;}
         </div>
         <button class="btn primary block mt" id="btnBulkPrint">🖨 連番ラベルを印刷する</button>
         <button class="btn ghost block mt" id="btnBulkSheet">▦ 連番ラベルの画像シートを作る（貼る用）</button>
+        <div class="note" id="bulkIssuedNote" style="margin-top:8px;"></div>
       </div>
       </div>
     </div>
@@ -712,11 +726,11 @@ var LS_KEY = "wheelchair_qr_data_v3";
 var LS_INSP = "wheelchair_qr_active_insp_v3";
 var CONFIRM_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 「確認済み」とみなす期間（7日）
 
-function emptyData(){ return {version:1, items:[], inspections:[], tombstones:{}}; }
+function emptyData(){ return {version:1, items:[], inspections:[], tombstones:{}, issued:{}}; }
 function loadLocal(){
   try{
     var raw = localStorage.getItem(LS_KEY);
-    if(raw){ var d = JSON.parse(raw); d.items=d.items||[]; d.inspections=d.inspections||[]; d.tombstones=d.tombstones||{}; return d; }
+    if(raw){ var d = JSON.parse(raw); d.items=d.items||[]; d.inspections=d.inspections||[]; d.tombstones=d.tombstones||{}; if(!d.issued || typeof d.issued!=="object") d.issued={}; return d; }
   }catch(e){}
   return emptyData();
 }
@@ -729,6 +743,7 @@ var state = {
   homeWard: null,      // トップ画面で選んだ病棟（この端末での前提の病棟）
   filterWard: "all",
   catFilter: "all",
+  fabricFilter: "all",
   activeInspection: null,
   recent: [],  // {id, at, ok}
   lendCapture: false,  // 貸出（対話式）でQRの読み取り待ちかどうか
@@ -820,11 +835,19 @@ function mergeData(a, b){
       if(!cur || (r.updatedAt||0) > (cur.updatedAt||0)) insp[r.id]=r;
     });
   });
+  /* 発行済みラベルの範囲は合算（和集合）します。一度発行した番号は取り消せません */
+  var issuedSrc = {};
+  [a.issued||{}, b.issued||{}].forEach(function(src){
+    Object.keys(src).forEach(function(k){
+      issuedSrc[k] = (issuedSrc[k]||[]).concat(Array.isArray(src[k]) ? src[k] : []);
+    });
+  });
   return {
     version:1,
     items: Object.values(items).sort(function(x,y){ return idSortKey(x.id) < idSortKey(y.id) ? -1 : 1; }),
     inspections: Object.values(insp).sort(function(x,y){ return (x.startedAt||0)-(y.startedAt||0); }),
-    tombstones: tomb
+    tombstones: tomb,
+    issued: cleanIssued(issuedSrc)
   };
 }
 function idSortKey(id){
@@ -930,6 +953,37 @@ function apiFetch(path, opts, timeoutMs){
   return fetch(path, opts).finally(function(){ clearTimeout(to); });
 }
 
+/* 発行済みラベルの範囲をそろえる道具です。範囲は {from, to} の配列で持ち、
+   重なり・隣り合うものは1つにまとめます（発行済みは増えるだけで減りません） */
+function cleanRanges(list){
+  var rs = [];
+  (Array.isArray(list) ? list : []).forEach(function(r){
+    if(!r) return;
+    var f = parseInt(r.from, 10), t = parseInt(r.to, 10);
+    if(!(f >= 1) || !(t >= f)) return;
+    rs.push({from:f, to:t});
+  });
+  rs.sort(function(a,b){ return (a.from - b.from) || (a.to - b.to); });
+  var out = [];
+  rs.forEach(function(r){
+    var last = out[out.length - 1];
+    if(last && r.from <= last.to + 1){ if(r.to > last.to) last.to = r.to; }
+    else out.push({from:r.from, to:r.to});
+  });
+  return out;
+}
+function cleanIssued(src){
+  var out = {};
+  if(src && typeof src === "object"){
+    Object.keys(src).forEach(function(k){
+      if(!CATS[k]) return;
+      var rs = cleanRanges(src[k]);
+      if(rs.length) out[k] = rs;
+    });
+  }
+  return out;
+}
+
 /* RTDB往復で欠落しうる表現（null値・空配列・配列→オブジェクト化）をそろえた正規形。
    マージ入力・ハッシュ比較・PUT本文をすべてこの形に統一し、往復の表記ゆれで
    「変わった」と誤判定して再送を繰り返さないようにする。 */
@@ -946,6 +1000,8 @@ function normalizeData(d){
     if(!it || !it.id) return;
     var o = {id:String(it.id), ward:it.ward||"", memo:it.memo||"", status:it.status||"normal", maker:it.maker||"", type:it.type||"", updatedAt:it.updatedAt||0};
     if(it.cat) o.cat = String(it.cat);
+    /* 生地（車いすのみの項目: レザー／布）も往復で消えないよう通します */
+    if(it.fabric) o.fabric = String(it.fabric);
     if(it.lastSeen) o.lastSeen = it.lastSeen;
     /* 貸し出し情報（貸し出し中の物品だけに付く項目。ここで通さないと同期の往復で消えてしまう） */
     if(it.loanTo) o.loanTo = String(it.loanTo);
@@ -974,6 +1030,8 @@ function normalizeData(d){
   });
   var tomb = d.tombstones||{};
   Object.keys(tomb).forEach(function(k){ if(tomb[k]) out.tombstones[k]=tomb[k]; });
+  /* 発行済みラベルの範囲（区分ごと）も往復で消えないよう通します */
+  out.issued = cleanIssued(d.issued);
   out.items.sort(function(x,y){ return idSortKey(x.id)-idSortKey(y.id); });
   out.inspections.sort(function(x,y){ return (x.startedAt||0)-(y.startedAt||0); });
   return out;
@@ -1201,15 +1259,14 @@ function relSeen(ms){
   return {label: days+"日前", cls: days<=7 ? "seen-ok" : "seen-old"};
 }
 var STATUS_LABEL = {normal:"通常", repair:"修理中", disabled:"使用停止"};
-/* 本登録で扱う区分は 車いす／ベッド／床頭台 の3つです（オーバーテーブルは対象外）。
-   コードは区分ごとの連番: 車いす=WC-、ベッド=BD-、床頭台=ST- です */
+/* 本登録で扱う区分は 車いす／ベッド の2つです（床頭台・オーバーテーブルは対象外）。
+   コードは区分ごとの連番: 車いす=WC-、ベッド=BD- です */
 var CATS = {
-  wc:{name:"車椅子", types:["普通","リクライニング","電動","手動"]},
-  bd:{name:"ベッド", types:["電動","手動","キャッチIII","その他"]},
-  st:{name:"床頭台", types:["テレビ有り","テレビなし"]}
+  wc:{name:"車椅子", types:["普通型","チルド","リクライニング"]},
+  bd:{name:"ベッド", types:["電動","手動","キャッチIII","その他"]}
 };
-var CAT_ORDER = ["wc","bd","st"];
-var CAT_PREFIX = {wc:"WC-", bd:"BD-", st:"ST-"};
+var CAT_ORDER = ["wc","bd"];
+var CAT_PREFIX = {wc:"WC-", bd:"BD-"};
 /* メーカーの候補（選べるもの＋自由入力）。現場で分かったメーカーを先に並べます */
 var MAKER_PRESETS = ["KAWAMURA", "miki", "マキラック"];
 function catOf(it){
@@ -1217,22 +1274,26 @@ function catOf(it){
   if(it && it.id){ var pe = parseEquipId(it.id); if(pe && CATS[pe.cat]) return pe.cat; }
   return "wc";
 }
-/* このアプリで扱う区分は車椅子・ベッド・床頭台です（一覧・集計・点検の対象はこの3つ） */
-function isMainCat(it){ var c = catOf(it); return c==="wc" || c==="bd" || c==="st"; }
+/* このアプリで扱う区分は車椅子・ベッドです（一覧・集計・点検の対象はこの2つ） */
+function isMainCat(it){ var c = catOf(it); return c==="wc" || c==="bd"; }
 function catName(it){ return CATS[catOf(it)].name; }
 function dispName(it){
   var c = catOf(it);
-  if(c==="st") return it.type==="テレビ有り" ? "床頭台：テレビ有" : (it.type==="テレビなし" ? "床頭台：テレビ無" : "床頭台");
   if(c==="bd") return it.type==="手動" ? "手動ベッド" : (it.type==="電動" ? "電動ベッド" : (it.type==="キャッチIII" ? "catch III" : "ベッド"));
   return "車椅子";
 }
+/* 車いすの種類の表示名です。普通型は必ず「普」と略して出します
+   （旧表記の「普通」で登録されたものも「普」にそろえます） */
+function typeDisp(cat, type){
+  if(cat === "wc" && (type === "普通型" || type === "普通")) return "普";
+  return type || "";
+}
 function labelSub(it){
-  if(catOf(it)==="wc") return [it.maker, it.type].filter(Boolean).join(" ・ ");
+  if(catOf(it)==="wc") return [it.maker, typeDisp("wc", it.type), it.fabric].filter(Boolean).join(" ・ ");
   return [dispName(it), it.maker].filter(Boolean).join(" ・ ");
 }
 function qrColorFor(it){
   var c = catOf(it);
-  if(c==="st") return it.type==="テレビなし" ? "#1D4ED8" : "#000000";
   if(c==="bd"){
     if(it.type==="電動") return "#C2410C";
     if(it.type==="手動") return "#7E22CE";
@@ -1243,26 +1304,20 @@ function qrColorFor(it){
 }
 /* 【壊れやすい・触らない】コード（ID）から「区分」と「種類」を言い当てる判定です。
    ここを変えると、種類別の集計や点検の数え方がずれてしまいます。
-   本登録のコードは WC-連番／BD-連番／ST-連番 です。下のほうは仮登録時代の
-   古い書き方（電5、床TV有3 など）を読み替えるための互換用です。 */
+   本登録のコードは WC-連番／BD-連番 です。下のほうは仮登録時代の
+   古い書き方（電5 など）を読み替えるための互換用です。
+   床頭台の古いコード（ST-・4F-・床TV有/無）は、床頭台が対象外になったため読み替えません。 */
 function parseEquipId(id){
   var t = String(id);
   var mj;
   if(mj = t.match(/^WC-\d+$/)) return {cat:"wc", type:""};
   if(mj = t.match(/^BD-\d+$/)) return {cat:"bd", type:""};
-  if(mj = t.match(/^ST-\d+$/)) return {cat:"st", type:""};
-  if(mj = t.match(/^4F-\d+$/)) return {cat:"st", type:""};
-  if(mj = t.match(/^床TV有\d+$/)) return {cat:"st", type:"テレビ有り"};
-  if(mj = t.match(/^床TV無\d+$/)) return {cat:"st", type:"テレビなし"};
   if(mj = t.match(/^電\d+$/)) return {cat:"bd", type:"電動"};
   if(mj = t.match(/^手\d+$/)) return {cat:"bd", type:"手動"};
   if(mj = t.match(/^C(Ⅲ|III)\d+$/)) return {cat:"bd", type:"キャッチIII"};
-  var m = t.match(/^(ST-TV|ST-N|ST|BD-E|BD-M|BD-C|BD)-(\d+)$/);
+  var m = t.match(/^(BD-E|BD-M|BD-C|BD)-(\d+)$/);
   if(!m) return null;
   var p = m[1];
-  if(p==="ST-TV") return {cat:"st", type:"テレビ有り"};
-  if(p==="ST-N") return {cat:"st", type:"テレビなし"};
-  if(p==="ST") return {cat:"st", type:""};
   if(p==="BD-E") return {cat:"bd", type:"電動"};
   if(p==="BD-M") return {cat:"bd", type:"手動"};
   if(p==="BD-C") return {cat:"bd", type:"キャッチIII"};
@@ -1324,6 +1379,21 @@ function renderCatChips(){
     });
   });
 }
+/* 生地での絞り込み（車いすだけの項目です） */
+function renderFabricChips(){
+  var area = document.getElementById("fabricChips");
+  var html = '<span style="align-self:center; color:var(--sub); font-size:13px; margin-right:2px;">生地</span>'
+    + '<button class="chip'+(state.fabricFilter==="all"?' active':'')+'" data-fabric="all">すべて</button>'
+    + '<button class="chip'+(state.fabricFilter==="レザー"?' active':'')+'" data-fabric="レザー">レザー</button>'
+    + '<button class="chip'+(state.fabricFilter==="布"?' active':'')+'" data-fabric="布">布</button>';
+  area.innerHTML = html;
+  area.querySelectorAll(".chip").forEach(function(c){
+    c.addEventListener("click", function(){
+      state.fabricFilter = c.getAttribute("data-fabric");
+      renderFabricChips(); renderList();
+    });
+  });
+}
 function renderChips(){
   var area = document.getElementById("wardChips");
   var ws = wards();
@@ -1364,6 +1434,7 @@ function renderList(){
     return idSortKey(a.id)-idSortKey(b.id);
   });
   if(state.catFilter !== "all") list = list.filter(function(it){ return catOf(it)===state.catFilter; });
+  if(state.fabricFilter !== "all") list = list.filter(function(it){ return catOf(it)==="wc" && it.fabric===state.fabricFilter; });
   /* 貸し出し中の物品は、貸出先の病棟の一覧にも「貸し出し中（○階から）」として追加で出します。
      rows は {it: 物品, loanCtx: ""=通常 | "out"=貸し出し中（○階へ） | "in"=他病棟から貸し出し中} の形です。 */
   var rows = [];
@@ -1619,7 +1690,7 @@ function renderLabels(onlyIds){
   list.forEach(function(it){ area.appendChild(buildLabelCard(it)); });
 }
 function renderAll(){
-  renderSummary(); renderCatChips(); renderChips(); renderList();
+  renderSummary(); renderCatChips(); renderFabricChips(); renderChips(); renderList();
   renderLoansPage();
   renderInspStart(); renderInspBanner(); renderHistory(); renderCompare();
   renderRecent(); renderScanCount(); renderScanTally(); renderLabels();
@@ -1702,7 +1773,7 @@ function handleScannedId(raw, source){
   if(!it){
     var pe = parseEquipId(id);
     if(pe && CATS[pe.cat]){
-      /* 未登録のコード（WC-/BD-/ST-）を読んだら、その番号のまま登録画面を開きます。
+      /* 未登録のコード（WC-/BD-）を読んだら、その番号のまま登録画面を開きます。
          これが本登録の流れです。区分はコードから自動で決まります */
       state.recent.unshift({id:id, at:now, ok:false, msg:"未登録"});
       renderRecent();
@@ -2129,10 +2200,11 @@ var fWard = document.getElementById("fWard"), fId = document.getElementById("fId
     fStatus = document.getElementById("fStatus"), fMemo = document.getElementById("fMemo"),
     fMaker = document.getElementById("fMaker"), fType = document.getElementById("fType"),
     fCat = document.getElementById("fCat");
+var fFabric = document.getElementById("fFabric");
 fId.addEventListener("input", function(){ idDirty = true; });
 function suggestIdFor(){
   if(editingId || idDirty) return;
-  /* コードは区分ごとの連番です（車椅子: WC-001…、ベッド: BD-001…、床頭台: ST-001…） */
+  /* コードは区分ごとの連番です（車椅子: WC-001…、ベッド: BD-001…） */
   var pref = CAT_PREFIX[fCat.value];
   if(!pref) return;
   var cat = fCat.value;
@@ -2155,7 +2227,9 @@ function syncCatTabs(){
   document.querySelectorAll("#catTabs .chip").forEach(function(ch){
     ch.classList.toggle("active", ch.getAttribute("data-regcat")===fCat.value);
   });
-  fType.placeholder = fCat.value==="st" ? "テレビ有り／テレビなし" : (fCat.value==="bd" ? "電動／手動／キャッチIII／その他" : "普通／リクライニング／電動／手動");
+  fType.placeholder = fCat.value==="bd" ? "電動／手動／キャッチIII／その他" : "普通型／チルド／リクライニング";
+  /* 生地は車いすだけの項目なので、ベッドでは隠します */
+  document.getElementById("fFabricWrap").style.display = fCat.value==="wc" ? "" : "none";
 }
 function setRegCat(cat){
   if(editingId && cat !== fCat.value){
@@ -2176,7 +2250,7 @@ function clearForm(){
   editingId = null; idDirty = false;
   fCat.value="wc"; syncCatTabs();
   /* 病棟の初期値は、トップ画面で選んでいる病棟です */
-  fWard.value=state.homeWard||""; fId.value=""; fStatus.value="normal"; fMemo.value=""; fMaker.value=""; fType.value="";
+  fWard.value=state.homeWard||""; fId.value=""; fStatus.value="normal"; fMemo.value=""; fMaker.value=""; fType.value=""; fFabric.value="";
   document.getElementById("formTitle").textContent = CATS[fCat.value].name + "を登録";
   document.getElementById("btnDeleteItem").style.display = "none";
   document.getElementById("btnSaveItem").textContent = "保存する";
@@ -2190,7 +2264,7 @@ function editItem(id){
   if(!it) return;
   editingId = id; idDirty = true;
   fCat.value = catOf(it); syncCatTabs();
-  fWard.value = it.ward; fId.value = it.id; fStatus.value = it.status; fMemo.value = it.memo||""; fMaker.value = it.maker||""; fType.value = it.type||"";
+  fWard.value = it.ward; fId.value = it.id; fStatus.value = it.status; fMemo.value = it.memo||""; fMaker.value = it.maker||""; fType.value = it.type||""; fFabric.value = it.fabric||"";
   document.getElementById("formTitle").textContent = CATS[catOf(it)].name + "を編集: " + it.id;
   document.getElementById("btnDeleteItem").style.display = "inline-flex";
   document.getElementById("btnSaveItem").textContent = "更新する";
@@ -2215,6 +2289,8 @@ document.getElementById("btnSaveItem").addEventListener("click", function(){
   }
   var now = Date.now();
   var isNew = !editingId;
+  /* 生地は車いすだけに付ける項目です（ベッドでは保存しません） */
+  var fabricVal = fCat.value==="wc" ? fFabric.value : "";
   var savedItem = {id:id, ward:ward, cat:fCat.value, maker:fMaker.value.trim(), type:fType.value.trim()};
   if(editingId){
     var old = findItem(editingId);
@@ -2225,9 +2301,13 @@ document.getElementById("btnSaveItem").addEventListener("click", function(){
     }else{
       state.data.items = state.data.items.filter(function(it){ return it.id!==id; });
     }
-    state.data.items.push({id:id, ward:ward, cat:fCat.value, memo:fMemo.value.trim(), status:fStatus.value, maker:fMaker.value.trim(), type:fType.value.trim(), lastSeen:lastSeen, updatedAt:now});
+    var recE = {id:id, ward:ward, cat:fCat.value, memo:fMemo.value.trim(), status:fStatus.value, maker:fMaker.value.trim(), type:fType.value.trim(), lastSeen:lastSeen, updatedAt:now};
+    if(fabricVal) recE.fabric = fabricVal;
+    state.data.items.push(recE);
   }else{
-    state.data.items.push({id:id, ward:ward, cat:fCat.value, memo:fMemo.value.trim(), status:fStatus.value, maker:fMaker.value.trim(), type:fType.value.trim(), lastSeen:null, updatedAt:now});
+    var recN = {id:id, ward:ward, cat:fCat.value, memo:fMemo.value.trim(), status:fStatus.value, maker:fMaker.value.trim(), type:fType.value.trim(), lastSeen:null, updatedAt:now};
+    if(fabricVal) recN.fabric = fabricVal;
+    state.data.items.push(recN);
   }
   persist(); clearForm(); renderAll();
   if(isNew){ showJustLabel(savedItem); }
@@ -2277,12 +2357,16 @@ var wiz = {idx: 0, steps: ["cat"], ans: {status: "normal"}};
 
 function wizStepsFor(cat){
   if(!cat) cat = "wc";
-  /* どの区分も聞く順番は同じです: 病棟 → 種類 → 番号 → メーカー → 状態 → 確認 */
+  /* 車いすの聞く順番: 病棟 → メーカー → 種類 → 生地 → 番号 → 状態 → 確認
+     ベッドの聞く順番: 病棟 → 種類 → 番号 → メーカー → 状態 → 確認 */
+  if(cat === "wc") return ["ward", "maker", "type", "fabric", "id", "status", "summary"];
   return ["ward", "type", "id", "maker", "status", "summary"];
 }
 function wizTypesFor(cat){
   var seen = {}, out = [];
   (CATS[cat].types || []).forEach(function(t){ if(!seen[t]){ seen[t]=true; out.push(t); } });
+  /* 車いすの種類は確定した3つ（普通型／チルド／リクライニング）だけを出します */
+  if(cat === "wc") return out;
   state.data.items.forEach(function(it){
     if(catOf(it) === cat && it.type && !seen[it.type]){ seen[it.type]=true; out.push(it.type); }
   });
@@ -2378,6 +2462,16 @@ function wizRender(){
       wizInputMode("種類（例: 普通）", "", function(v){ wiz.ans.type = v; wizNext(); });
     });
   }
+  else if(step === "fabric"){
+    q.textContent = "生地は？";
+    body.innerHTML = '<button class="btn ghost wiz-opt" data-wiz-fabric="レザー">レザー</button>'
+      + '<button class="btn ghost wiz-opt" data-wiz-fabric="布">布</button>'
+      + '<button class="btn ghost wiz-opt" id="wizFabricNone">未選択（あとで）</button>';
+    body.querySelectorAll("[data-wiz-fabric]").forEach(function(b){
+      b.addEventListener("click", function(){ wiz.ans.fabric = b.getAttribute("data-wiz-fabric"); wizNext(); });
+    });
+    document.getElementById("wizFabricNone").addEventListener("click", function(){ wiz.ans.fabric = ""; wizNext(); });
+  }
   else if(step === "id"){
     q.textContent = "番号は？";
     /* IDの提案は従来フォームの計算（suggestIdFor）をそのまま使います */
@@ -2440,7 +2534,8 @@ function wizRender(){
       ["番号", a.id || ""],
       ["メーカー", a.maker || "（なし）"]
     ];
-    if(a.type) rows.push(["種類", a.type]);
+    if(a.type) rows.push(["種類", a.cat === "wc" ? typeDisp("wc", a.type) : a.type]);
+    if(a.cat === "wc") rows.push(["生地", a.fabric || "（未選択）"]);
     rows.push(["状態", STATUS_LABEL[a.status] || "通常"]);
     body.innerHTML = '<div style="margin-bottom:12px;">'
       + rows.map(function(r){
@@ -2459,6 +2554,7 @@ function wizSave(){
   setRegCat(a.cat);
   fWard.value = a.ward || "";
   fType.value = a.type || "";
+  fFabric.value = a.fabric || "";
   fMaker.value = a.maker || "";
   fStatus.value = a.status || "normal";
   fMemo.value = document.getElementById("wizMemo").value.trim();
@@ -2498,7 +2594,9 @@ document.getElementById("btnPrint").addEventListener("click", function(){ window
 /* ================= 連番ラベルの一括作成（本登録用） =================
    まだ登録していない番号のラベルを先にまとめて作るための道具です。
    印刷 → 切る → 現場で台数・種類を数えながら貼る → 読み取るとその番号で本登録、
-   という流れで使います。ここで作っただけでは登録にはなりません。 */
+   という流れで使います。ここで作っただけでは登録にはなりません。
+   作った範囲は「発行済み」としてデータに記録され（クラウドにも同期）、
+   発行済み・登録済みと重なる範囲は二度と作れないので、番号は重複しません。 */
 function bulkItems(){
   var cat = document.getElementById("bulkCat").value;
   var start = parseInt(document.getElementById("bulkStart").value, 10);
@@ -2513,9 +2611,10 @@ function bulkItems(){
   }
   return out;
 }
-/* 区分を変えたら、開始番号はその区分で登録済みの次の番号に合わせておきます */
-function bulkSuggestStart(){
-  var cat = document.getElementById("bulkCat").value;
+/* 番号の3桁そろえ（WC-001 の形） */
+function pad3(n){ var s = String(n); while(s.length < 3) s = "0" + s; return s; }
+/* その区分で登録済みの最大番号 */
+function registeredMaxSeq(cat){
   var pref = CAT_PREFIX[cat];
   var maxSeq = 0;
   if(pref){
@@ -2527,12 +2626,86 @@ function bulkSuggestStart(){
       if(/^\d+$/.test(rest)){ var sq = parseInt(rest, 10); if(sq > maxSeq) maxSeq = sq; }
     });
   }
-  document.getElementById("bulkStart").value = maxSeq + 1;
+  return maxSeq;
+}
+/* 発行済みラベルの範囲（区分ごと）。データ本体に記録され、クラウドにも同期されます */
+function issuedRanges(cat){
+  return cleanRanges(((state.data.issued || {})[cat]) || []);
+}
+function issuedMaxSeq(cat){
+  var m = 0;
+  issuedRanges(cat).forEach(function(r){ if(r.to > m) m = r.to; });
+  return m;
+}
+/* 次に作れる開始番号 = 発行済みの最大＋1 と 登録済みの最大＋1 の大きい方 */
+function nextBulkStart(cat){
+  return Math.max(issuedMaxSeq(cat), registeredMaxSeq(cat)) + 1;
+}
+/* 指定範囲が発行済み・登録済みと重なれば、その説明を返します（重ならなければ null） */
+function bulkConflict(cat, start, end){
+  var pref = CAT_PREFIX[cat];
+  var hit = null;
+  issuedRanges(cat).forEach(function(r){
+    if(!hit && start <= r.to && end >= r.from) hit = pref + pad3(r.from) + "〜" + pref + pad3(r.to) + " は発行済みです";
+  });
+  if(hit) return hit;
+  state.data.items.forEach(function(it){
+    if(hit) return;
+    if(catOf(it) !== cat) return;
+    var sid = String(it.id);
+    if(sid.indexOf(pref) !== 0) return;
+    var rest = sid.slice(pref.length);
+    if(/^\d+$/.test(rest)){ var sq = parseInt(rest, 10); if(sq >= start && sq <= end) hit = it.id + " は登録済みです"; }
+  });
+  return hit;
+}
+/* 作った範囲を発行済みとして記録します（印刷しなくても発行扱い。作り直しは未発行の範囲でのみ） */
+function recordIssued(cat, start, end){
+  if(!state.data.issued || typeof state.data.issued !== "object") state.data.issued = {};
+  var rs = issuedRanges(cat);
+  rs.push({from:start, to:end});
+  state.data.issued[cat] = cleanRanges(rs);
+  persist();
+  renderBulkIssued();
+  /* いま選んでいる区分なら、開始番号も次の番号に進めておきます */
+  var bc = document.getElementById("bulkCat");
+  if(bc && bc.value === cat) document.getElementById("bulkStart").value = nextBulkStart(cat);
+}
+function renderBulkIssued(){
+  var el = document.getElementById("bulkIssuedNote");
+  if(!el) return;
+  var parts = CAT_ORDER.map(function(c){
+    var rs = issuedRanges(c);
+    if(!rs.length) return CATS[c].name + ": まだなし";
+    return CATS[c].name + ": " + rs.map(function(r){ return CAT_PREFIX[c] + pad3(r.from) + "〜" + CAT_PREFIX[c] + pad3(r.to); }).join("、");
+  });
+  el.textContent = "発行済みの番号 — " + parts.join(" ／ ");
+}
+/* 区分を変えたら、開始番号は「発行済みの最大＋1」と「登録済みの最大＋1」の大きい方に合わせておきます */
+function bulkSuggestStart(){
+  var cat = document.getElementById("bulkCat").value;
+  document.getElementById("bulkStart").value = nextBulkStart(cat);
+  renderBulkIssued();
 }
 document.getElementById("bulkCat").addEventListener("change", bulkSuggestStart);
-document.getElementById("btnBulkPrint").addEventListener("click", function(){
+/* 生成の入口: 重なりがあれば警告して止め、なければ発行済みに記録してからラベルを返します */
+function bulkPrepare(){
   var items = bulkItems();
-  if(!items.length){ showFeedback("warn", "", "区分・開始番号・枚数を入れてください", false, 1500); return; }
+  if(!items.length){ showFeedback("warn", "", "区分・開始番号・枚数を入れてください", false, 1500); return null; }
+  var cat = document.getElementById("bulkCat").value;
+  var start = parseInt(document.getElementById("bulkStart").value, 10);
+  var end = start + items.length - 1;
+  var conflict = bulkConflict(cat, start, end);
+  if(conflict){
+    showFeedback("err", "", conflict + "。番号の重複を防ぐため作れません。開始番号は " + nextBulkStart(cat) + " 以降にしてください", false, 3600);
+    return null;
+  }
+  recordIssued(cat, start, end);
+  return items;
+}
+document.getElementById("btnBulkPrint").addEventListener("click", function(){
+  var items = bulkPrepare();
+  if(!items) return;
   var area = document.getElementById("labelArea");
   area.innerHTML = "";
   items.forEach(function(it){ area.appendChild(buildLabelCard(it)); });
@@ -2543,8 +2716,8 @@ document.getElementById("btnBulkPrint").addEventListener("click", function(){
   }, 60);
 });
 document.getElementById("btnBulkSheet").addEventListener("click", function(){
-  var items = bulkItems();
-  if(!items.length){ showFeedback("warn", "", "区分・開始番号・枚数を入れてください", false, 1500); return; }
+  var items = bulkPrepare();
+  if(!items) return;
   makeBarcodeOnlySheet(items);
 });
 bulkSuggestStart();
