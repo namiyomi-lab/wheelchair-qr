@@ -13,6 +13,10 @@
 他の物品（ベッド・床頭台・オーバーテーブル）のデータは消さず、画面に出さないだけ。
 2026-12-04: 「車いすチェックとベッドチェック」に改称。ベッドも登録・点検の対象にし、
 ラベルと読み取りはQRからバーコード（CODE128）に一本化。登録データはゼロから再登録する。
+2026-12-05: 本格導入（本登録）仕様。対象は車いす／ベッド／床頭台の3区分（オーバーテーブルは対象外）。
+本登録データは仮登録と混ざらないよう、保存先を新しい置き場所（/wheelchair_prod）に切り替え、
+端末内の保存キーも新しくした。バーコードラベルは区分・開始番号・枚数を指定して連番で
+まとめて印刷でき、未登録のコード（WC-/BD-/ST-）を読むと、その番号のまま登録画面が開く。
 このファイルから build.py が本番用の index.html を作ります。
 本番を直したいときも、直すのはこのファイル側です。
 
@@ -559,6 +563,7 @@ section.view{display:none!important;}
       <div class="chips" id="catTabs" style="margin:2px 0 4px;">
         <button type="button" class="chip active" data-regcat="wc">車椅子</button>
         <button type="button" class="chip" data-regcat="bd">ベッド</button>
+        <button type="button" class="chip" data-regcat="st">床頭台</button>
       </div>
       <input type="hidden" id="fCat" value="wc">
       <label class="flabel">病棟（例: 4・ICU）</label>
@@ -612,6 +617,30 @@ section.view{display:none!important;}
       <button class="btn ghost block mt" id="btnSheet">📷 ラベル画像を作る（スマホ用）</button>
       <button class="btn ghost block mt" id="btnQrSheet">▦ バーコードのみのシートを作る（貼る用）</button>
       <div class="note mt">上のタブで選んだ種類のラベルが出ます。パソコンからは「ラベルを印刷する」が使えます。スマホでは印刷が白紙になることがあるため、「ラベル画像を作る」で画像にして、写真アプリから印刷してください。バーコードの中身はID（コード）文字列そのものです。</div>
+      <div style="border-top:1px solid var(--line); margin-top:16px; padding-top:14px;">
+        <div style="font-weight:800; margin-bottom:6px;">連番ラベルをまとめて作る（本登録用）</div>
+        <div class="note" style="margin-bottom:8px;">まだ登録していない番号のラベルを先に印刷して、現場で貼ってから読み取って登録します。ここで作っただけでは登録になりません。読まなかったラベルは未使用のまま残ります。</div>
+        <div class="form-row">
+          <div>
+            <label class="flabel" style="margin-top:0;">区分</label>
+            <select class="fsel" id="bulkCat">
+              <option value="wc">車椅子（WC-）</option>
+              <option value="bd">ベッド（BD-）</option>
+              <option value="st">床頭台（ST-）</option>
+            </select>
+          </div>
+          <div>
+            <label class="flabel" style="margin-top:0;">開始番号</label>
+            <input type="number" id="bulkStart" min="1" value="1">
+          </div>
+          <div>
+            <label class="flabel" style="margin-top:0;">枚数</label>
+            <input type="number" id="bulkCount" min="1" max="200" value="20">
+          </div>
+        </div>
+        <button class="btn primary block mt" id="btnBulkPrint">🖨 連番ラベルを印刷する</button>
+        <button class="btn ghost block mt" id="btnBulkSheet">▦ 連番ラベルの画像シートを作る（貼る用）</button>
+      </div>
       </div>
     </div>
   </section>
@@ -678,8 +707,9 @@ section.view{display:none!important;}
 /* ================= 状態と保存 ================= */
 /* データの形は { items: 物品の一覧, inspections: 点検の履歴, tombstones: 削除の記録} です。
 まず端末の中（localStorage）に保存し、つながればクラウド（Firebase）とも同期します。 */
-var LS_KEY = "wheelchair_qr_data_v2";
-var LS_INSP = "wheelchair_qr_active_insp_v2";
+/* 本登録用の保存キーです。仮登録（v1/v2）のデータとは混ざらないよう、新しいキーにしています */
+var LS_KEY = "wheelchair_qr_data_v3";
+var LS_INSP = "wheelchair_qr_active_insp_v3";
 var CONFIRM_WINDOW_MS = 7 * 24 * 60 * 60 * 1000; // 「確認済み」とみなす期間（7日）
 
 function emptyData(){ return {version:1, items:[], inspections:[], tombstones:{}}; }
@@ -887,9 +917,10 @@ document.getElementById("hdrWardBtn").addEventListener("click", openWardGate);
    ?nocloud=1 または localStorage wheelchair_qr_nocloud=1 でクラウドを無効化できる。 */
 /* CLOUD_BASE はクラウド保存場所（Firebase）の住所です。【触らない】
    ここがずれると全端末のデータがつながらなくなります。
-   データ本体は、住所の先の /wheelchair.json という1つの置き場所に入っています。 */
+   データ本体は、住所の先の /wheelchair_prod.json という1つの置き場所に入っています。
+   （仮登録で使っていた /wheelchair.json とは別の置き場所です。本登録のデータはここだけを見ます） */
 var CLOUD_BASE = "https://wheelchair-qr-default-rtdb.asia-southeast1.firebasedatabase.app";
-var CLOUD_URL = CLOUD_BASE + "/wheelchair.json";
+var CLOUD_URL = CLOUD_BASE + "/wheelchair_prod.json";
 var CLOUD_POLL_MS = 10000;
 
 function apiFetch(path, opts, timeoutMs){
@@ -923,13 +954,23 @@ function normalizeData(d){
   });
   asArray(d.inspections).forEach(function(r){
     if(!r || !r.id) return;
-    out.inspections.push({
+    var rec = {
       id:r.id, ward:r.ward||"", startedAt:r.startedAt||0, endedAt:r.endedAt||0,
       total:r.total||0,
       foundIds:Array.isArray(r.foundIds)?r.foundIds.slice():[],
       missingIds:Array.isArray(r.missingIds)?r.missingIds.slice():[],
       updatedAt:r.updatedAt||0
-    });
+    };
+    /* 区分ごとの内訳（履歴の「内訳」表示に使う）も往復で消えないよう通します */
+    if(r.byCat && typeof r.byCat === "object"){
+      var bc = {};
+      Object.keys(r.byCat).forEach(function(k){
+        var v = r.byCat[k] || {};
+        bc[k] = {found: v.found||0, total: v.total||0};
+      });
+      rec.byCat = bc;
+    }
+    out.inspections.push(rec);
   });
   var tomb = d.tombstones||{};
   Object.keys(tomb).forEach(function(k){ if(tomb[k]) out.tombstones[k]=tomb[k]; });
@@ -1160,73 +1201,71 @@ function relSeen(ms){
   return {label: days+"日前", cls: days<=7 ? "seen-ok" : "seen-old"};
 }
 var STATUS_LABEL = {normal:"通常", repair:"修理中", disabled:"使用停止"};
+/* 本登録で扱う区分は 車いす／ベッド／床頭台 の3つです（オーバーテーブルは対象外）。
+   コードは区分ごとの連番: 車いす=WC-、ベッド=BD-、床頭台=ST- です */
 var CATS = {
-  wc:{name:"車椅子", types:["普通","リクライニング"]},
-  ot:{name:"オーバーテーブル", types:[]},
-  st:{name:"床頭台", types:["テレビ付き","テレビなし"]},
-  bd:{name:"ベッド", types:["電動","手動","キャッチⅢ"]}
+  wc:{name:"車椅子", types:["普通","リクライニング","電動","手動"]},
+  bd:{name:"ベッド", types:["電動","手動","キャッチIII","その他"]},
+  st:{name:"床頭台", types:["テレビ有り","テレビなし"]}
 };
-var CAT_ORDER = ["wc","ot","st","bd"];
+var CAT_ORDER = ["wc","bd","st"];
+var CAT_PREFIX = {wc:"WC-", bd:"BD-", st:"ST-"};
+/* メーカーの候補（選べるもの＋自由入力）。現場で分かったメーカーを先に並べます */
+var MAKER_PRESETS = ["KAWAMURA", "miki", "マキラック"];
 function catOf(it){
   if(it && CATS[it.cat]) return it.cat;
   if(it && it.id){ var pe = parseEquipId(it.id); if(pe && CATS[pe.cat]) return pe.cat; }
   return "wc";
 }
-/* このアプリで扱う区分は車椅子とベッドです（一覧・集計・点検の対象はこの2つ） */
-function isMainCat(it){ var c = catOf(it); return c==="wc" || c==="bd"; }
+/* このアプリで扱う区分は車椅子・ベッド・床頭台です（一覧・集計・点検の対象はこの3つ） */
+function isMainCat(it){ var c = catOf(it); return c==="wc" || c==="bd" || c==="st"; }
 function catName(it){ return CATS[catOf(it)].name; }
 function dispName(it){
   var c = catOf(it);
-  if(c==="st") return it.type==="テレビ付き" ? "床頭台：テレビ有" : (it.type==="テレビなし" ? "床頭台：テレビ無" : "床頭台");
-  if(c==="ot") return "オーバーテーブル";
-  if(c==="bd") return it.type==="手動" ? "手動ベッド" : (it.type==="電動" ? "電動ベッド" : (it.type==="キャッチⅢ" ? "catch III" : "ベッド"));
+  if(c==="st") return it.type==="テレビ有り" ? "床頭台：テレビ有" : (it.type==="テレビなし" ? "床頭台：テレビ無" : "床頭台");
+  if(c==="bd") return it.type==="手動" ? "手動ベッド" : (it.type==="電動" ? "電動ベッド" : (it.type==="キャッチIII" ? "catch III" : "ベッド"));
   return "車椅子";
 }
 function labelSub(it){
   if(catOf(it)==="wc") return [it.maker, it.type].filter(Boolean).join(" ・ ");
   return [dispName(it), it.maker].filter(Boolean).join(" ・ ");
 }
-function equipPrefix(cat, type){
-  if(cat==="ot") return "O";
-  if(cat==="st") return type==="テレビ付き" ? "床TV有" : (type==="テレビなし" ? "床TV無" : "床");
-  if(cat==="bd") return type==="電動" ? "電" : (type==="手動" ? "手" : (type==="キャッチⅢ" ? "CⅢ" : ""));
-  return "";
-}
 function qrColorFor(it){
   var c = catOf(it);
   if(c==="st") return it.type==="テレビなし" ? "#1D4ED8" : "#000000";
-  if(c==="ot") return "#15803D";
   if(c==="bd"){
     if(it.type==="電動") return "#C2410C";
     if(it.type==="手動") return "#7E22CE";
-    if(it.type==="キャッチⅢ") return "#DC2626";
+    if(it.type==="キャッチIII") return "#DC2626";
     return "#000000";
   }
   return "#000000";
 }
-/* 【壊れやすい・触らない】QRの番号（ID）から「種類」と「病棟」を言い当てる判定です。
-   ここを変えると、種類別の集計や点検の数え方がずれてしまいます。 */
+/* 【壊れやすい・触らない】コード（ID）から「区分」と「種類」を言い当てる判定です。
+   ここを変えると、種類別の集計や点検の数え方がずれてしまいます。
+   本登録のコードは WC-連番／BD-連番／ST-連番 です。下のほうは仮登録時代の
+   古い書き方（電5、床TV有3 など）を読み替えるための互換用です。 */
 function parseEquipId(id){
   var t = String(id);
   var mj;
+  if(mj = t.match(/^WC-\d+$/)) return {cat:"wc", type:""};
+  if(mj = t.match(/^BD-\d+$/)) return {cat:"bd", type:""};
+  if(mj = t.match(/^ST-\d+$/)) return {cat:"st", type:""};
   if(mj = t.match(/^4F-\d+$/)) return {cat:"st", type:""};
-  if(mj = t.match(/^床TV有\d+$/)) return {cat:"st", type:"テレビ付き"};
+  if(mj = t.match(/^床TV有\d+$/)) return {cat:"st", type:"テレビ有り"};
   if(mj = t.match(/^床TV無\d+$/)) return {cat:"st", type:"テレビなし"};
-  if(mj = t.match(/^O\d+$/)) return {cat:"ot", type:""};
   if(mj = t.match(/^電\d+$/)) return {cat:"bd", type:"電動"};
   if(mj = t.match(/^手\d+$/)) return {cat:"bd", type:"手動"};
-  if(mj = t.match(/^C(Ⅲ|III)\d+$/)) return {cat:"bd", type:"キャッチⅢ"};
-  if(mj = t.match(/^WC-\d+$/)) return {cat:"wc", type:""};
-  var m = t.match(/^(OT|ST-TV|ST-N|ST|BD-E|BD-M|BD-C|BD)-(\d+)$/);
+  if(mj = t.match(/^C(Ⅲ|III)\d+$/)) return {cat:"bd", type:"キャッチIII"};
+  var m = t.match(/^(ST-TV|ST-N|ST|BD-E|BD-M|BD-C|BD)-(\d+)$/);
   if(!m) return null;
   var p = m[1];
-  if(p==="OT") return {cat:"ot", type:""};
-  if(p==="ST-TV") return {cat:"st", type:"テレビ付き"};
+  if(p==="ST-TV") return {cat:"st", type:"テレビ有り"};
   if(p==="ST-N") return {cat:"st", type:"テレビなし"};
   if(p==="ST") return {cat:"st", type:""};
   if(p==="BD-E") return {cat:"bd", type:"電動"};
   if(p==="BD-M") return {cat:"bd", type:"手動"};
-  if(p==="BD-C") return {cat:"bd", type:"キャッチⅢ"};
+  if(p==="BD-C") return {cat:"bd", type:"キャッチIII"};
   return {cat:"bd", type:""};
 }
 
@@ -1274,7 +1313,7 @@ function renderSummary(){
 function renderCatChips(){
   var area = document.getElementById("catChips");
   var html = '<button class="chip'+(state.catFilter==="all"?' active':'')+'" data-cat="all">すべて</button>';
-  ["wc","bd"].forEach(function(c){
+  CAT_ORDER.forEach(function(c){
     html += '<button class="chip'+(state.catFilter===c?' active':'')+'" data-cat="'+c+'">'+CATS[c].name+'</button>';
   });
   area.innerHTML = html;
@@ -1452,7 +1491,7 @@ function renderInspBanner(){
     byCat[c].total++;
     if(it.lastSeen && it.lastSeen >= ai.startedAt) byCat[c].found++;
   });
-  var parts = ["wc","bd"].filter(function(c){ return byCat[c]; }).map(function(c){
+  var parts = CAT_ORDER.filter(function(c){ return byCat[c]; }).map(function(c){
     return CATS[c].name + " " + byCat[c].found + "/" + byCat[c].total;
   });
   document.getElementById("inspProg").textContent =
@@ -1468,7 +1507,7 @@ function renderHistory(){
     html += '<div class="hist"><div class="ht">'
       + (r.ward==="all" ? "全病棟" : esc(wardLabel(r.ward))) + "　" + esc(fmtDT(r.startedAt))
       + '　確認 ' + (r.foundIds||[]).length + " / " + (r.total||0) + " 台</div>"
-      + (r.byCat ? '<div class="note">内訳: ' + ["wc","bd"].filter(function(c){ return r.byCat[c]; }).map(function(c){ return CATS[c].name + " " + r.byCat[c].found + "/" + r.byCat[c].total; }).join(" ・ ") + '</div>' : "")
+      + (r.byCat ? '<div class="note">内訳: ' + CAT_ORDER.filter(function(c){ return r.byCat[c]; }).map(function(c){ return CATS[c].name + " " + r.byCat[c].found + "/" + r.byCat[c].total; }).join(" ・ ") + '</div>' : "")
       + ((r.missingIds && r.missingIds.length)
           ? '<div class="hmiss">未確認: ' + r.missingIds.map(esc).join("、") + '</div>'
           : '<div class="note">未確認なし</div>')
@@ -1593,8 +1632,10 @@ function renderAll(){
     return out.sort(function(a,b){ return a.localeCompare(b, "ja"); });
   }
   document.getElementById("makerList").innerHTML =
-    uniqVals("maker").map(function(v){ return '<option value="'+esc(v)+'">'; }).join("");
-  var typePresets = ["普通", "リクライニング"];
+    MAKER_PRESETS.concat(uniqVals("maker")).filter(function(v, i, a){ return a.indexOf(v)===i; })
+      .map(function(v){ return '<option value="'+esc(v)+'">'; }).join("");
+  var typePresets = [];
+  CAT_ORDER.forEach(function(c){ (CATS[c].types||[]).forEach(function(t){ if(typePresets.indexOf(t)<0) typePresets.push(t); }); });
   var typeSeen = {}, typeOpts = [];
   typePresets.concat(uniqVals("type")).forEach(function(v){ if(!typeSeen[v]){ typeSeen[v]=true; typeOpts.push(v); } });
   document.getElementById("typeList").innerHTML =
@@ -1658,17 +1699,18 @@ function handleScannedId(raw, source){
     var cands = state.data.items.filter(function(x){ return normId(x.id) === nid; });
     if(cands.length === 1){ it = cands[0]; id = it.id; lastScan = {id:id, at:now}; }
   }
-  var autoReg = false;
   if(!it){
     var pe = parseEquipId(id);
-    var ai0 = state.activeInspection;
-    if(pe && ai0 && ai0.ward !== "all"){
-      it = {id:id, ward:ai0.ward, cat:pe.cat, type:pe.type, maker:"", memo:"", status:"normal", lastSeen:null, updatedAt:now};
-      state.data.items.push(it);
-      autoReg = true;
+    if(pe && CATS[pe.cat]){
+      /* 未登録のコード（WC-/BD-/ST-）を読んだら、その番号のまま登録画面を開きます。
+         これが本登録の流れです。区分はコードから自動で決まります */
+      state.recent.unshift({id:id, at:now, ok:false, msg:"未登録"});
+      renderRecent();
+      showFeedback("warn", id, "未登録です。登録画面を開きました", false, 1800);
+      beep(660);
+      openRegForScanned(id, pe);
+      return;
     }
-  }
-  if(!it){
     state.recent.unshift({id:id, at:now, ok:false, msg:"未登録"});
     showFeedback("err", id, "この物品は未登録です", true, 2200);
     beep(220);
@@ -1706,7 +1748,7 @@ function handleScannedId(raw, source){
   state.recent.unshift({id:id, at:now, ok:true, msg: source==="photo" ? "写真" : ""});
   var ai = state.activeInspection;
   var inScope = ai && (ai.ward==="all" || it.ward===ai.ward);
-  showFeedback("ok", id, (inScope ? "確認しました（点検に反映）" : "確認しました") + (autoReg ? "（自動で登録しました）" : ""), false, 1000);
+  showFeedback("ok", id, (inScope ? "確認しました（点検に反映）" : "確認しました"), false, 1000);
   beep(990);
   renderAll();
 }
@@ -2090,46 +2132,30 @@ var fWard = document.getElementById("fWard"), fId = document.getElementById("fId
 fId.addEventListener("input", function(){ idDirty = true; });
 function suggestIdFor(){
   if(editingId || idDirty) return;
-  if(fCat.value === "wc" || fCat.value === "bd"){
-    /* コードは区分ごとの連番です（車椅子: WC-001…、ベッド: BD-001…） */
-    var pref = fCat.value === "wc" ? "WC-" : "BD-";
-    var cat = fCat.value;
-    var maxSeq = 0;
-    state.data.items.forEach(function(it){
-      if(catOf(it) !== cat) return;
-      var sid = String(it.id);
-      if(sid.indexOf(pref) !== 0) return;
-      var rest = sid.slice(pref.length);
-      if(!/^\d+$/.test(rest)) return;
-      var sq = parseInt(rest, 10);
-      if(sq > maxSeq) maxSeq = sq;
-    });
-    var nxt = String(maxSeq + 1);
-    while(nxt.length < 3) nxt = "0" + nxt;
-    fId.value = pref + nxt;
-  }else{
-    var prefix = equipPrefix(fCat.value, fType.value.trim());
-    if(!prefix){ return; }
-    var maxE = 0;
-    state.data.items.forEach(function(it){
-      var iid = String(it.id);
-      if(iid.indexOf(prefix)===0){
-        var rest = iid.slice(prefix.length).replace(/^-/, "");
-        if(/^\d+$/.test(rest)){
-          var sq2 = parseInt(rest, 10);
-          if(!isNaN(sq2) && sq2>maxE) maxE = sq2;
-        }
-      }
-    });
-    fId.value = prefix + (maxE+1);
-  }
+  /* コードは区分ごとの連番です（車椅子: WC-001…、ベッド: BD-001…、床頭台: ST-001…） */
+  var pref = CAT_PREFIX[fCat.value];
+  if(!pref) return;
+  var cat = fCat.value;
+  var maxSeq = 0;
+  state.data.items.forEach(function(it){
+    if(catOf(it) !== cat) return;
+    var sid = String(it.id);
+    if(sid.indexOf(pref) !== 0) return;
+    var rest = sid.slice(pref.length);
+    if(!/^\d+$/.test(rest)) return;
+    var sq = parseInt(rest, 10);
+    if(sq > maxSeq) maxSeq = sq;
+  });
+  var nxt = String(maxSeq + 1);
+  while(nxt.length < 3) nxt = "0" + nxt;
+  fId.value = pref + nxt;
 }
 fWard.addEventListener("input", suggestIdFor);
 function syncCatTabs(){
   document.querySelectorAll("#catTabs .chip").forEach(function(ch){
     ch.classList.toggle("active", ch.getAttribute("data-regcat")===fCat.value);
   });
-  fType.placeholder = fCat.value==="st" ? "テレビ付き／テレビなし" : (fCat.value==="bd" ? "電動／手動／キャッチⅢ" : (fCat.value==="ot" ? "（種類なし）" : "例: 普通"));
+  fType.placeholder = fCat.value==="st" ? "テレビ有り／テレビなし" : (fCat.value==="bd" ? "電動／手動／キャッチIII／その他" : "普通／リクライニング／電動／手動");
 }
 function setRegCat(cat){
   if(editingId && cat !== fCat.value){
@@ -2214,18 +2240,32 @@ document.getElementById("btnDeleteItem").addEventListener("click", function(){
   state.data.items = state.data.items.filter(function(it){ return it.id!==editingId; });
   persist(); clearForm(); renderAll();
 });
+/* 読み取った未登録コードを、その番号のまま登録する画面を開きます。
+   区分はコードから自動、病棟は点検中なら点検の病棟・なければ選択中の病棟を入れておきます */
+function openRegForScanned(id, pe){
+  clearForm();
+  if(pe && CATS[pe.cat]) setRegCat(pe.cat);
+  fId.value = id;
+  idDirty = true;
+  if(pe && pe.type) fType.value = pe.type;
+  var ai = state.activeInspection;
+  var w = (ai && ai.ward !== "all") ? ai.ward : (state.homeWard || "");
+  if(w) fWard.value = w;
+  document.getElementById("formTitle").textContent = CATS[fCat.value].name + "を登録: " + id;
+  /* フォームを開きます（ウィザードは閉じる） */
+  document.getElementById("regFormCard").style.display = "";
+  document.getElementById("wizardCard").style.display = "none";
+  switchView("view-reg");
+  window.scrollTo({top:0});
+}
 document.getElementById("fbBtn").addEventListener("click", function(){
   hideFeedback();
-  clearForm();
   if(lastScan.id){
-    fId.value = lastScan.id;
-    fWard.value = wardOf(lastScan.id);
-    idDirty = true;
-    /* 読み取ったIDをそのまま登録する流れなので、フォームを開きます */
-    document.getElementById("regFormCard").style.display = "";
-    document.getElementById("wizardCard").style.display = "none";
+    openRegForScanned(lastScan.id, parseEquipId(lastScan.id));
+  } else {
+    clearForm();
+    switchView("view-reg");
   }
-  switchView("view-reg");
 });
 
 /* ================= 登録ウィザード ================= */
@@ -2237,13 +2277,8 @@ var wiz = {idx: 0, steps: ["cat"], ans: {status: "normal"}};
 
 function wizStepsFor(cat){
   if(!cat) cat = "wc";
-  var s = ["ward"];
-  /* 床頭台・ベッドは番号の中に種類が入る（例: 電5、床TV有3）ため、種類を先に聞きます */
-  if(cat === "st" || cat === "bd") s.push("type");
-  s.push("id", "maker");
-  if(cat === "wc") s.push("type");
-  s.push("status", "summary");
-  return s;
+  /* どの区分も聞く順番は同じです: 病棟 → 種類 → 番号 → メーカー → 状態 → 確認 */
+  return ["ward", "type", "id", "maker", "status", "summary"];
 }
 function wizTypesFor(cat){
   var seen = {}, out = [];
@@ -2255,6 +2290,7 @@ function wizTypesFor(cat){
 }
 function wizMakersFor(cat){
   var seen = {}, out = [];
+  MAKER_PRESETS.forEach(function(m){ if(!seen[m]){ seen[m]=true; out.push(m); } });
   state.data.items.forEach(function(it){
     if(catOf(it) === cat && it.maker && !seen[it.maker]){ seen[it.maker]=true; out.push(it.maker); }
   });
@@ -2298,7 +2334,7 @@ function wizRender(){
 
   if(step === "cat"){
     q.textContent = "なにを登録する？";
-    body.innerHTML = ["wc","bd"].map(function(c){
+    body.innerHTML = CAT_ORDER.map(function(c){
       return '<button class="btn ghost wiz-opt" data-wiz-cat="'+c+'">'+esc(CATS[c].name)+'</button>';
     }).join("");
     body.querySelectorAll("[data-wiz-cat]").forEach(function(b){
@@ -2458,6 +2494,60 @@ document.getElementById("btnLabelTools").addEventListener("click", function(){
   if(labelToolsOpen) renderLabels();
 });
 document.getElementById("btnPrint").addEventListener("click", function(){ window.print(); });
+
+/* ================= 連番ラベルの一括作成（本登録用） =================
+   まだ登録していない番号のラベルを先にまとめて作るための道具です。
+   印刷 → 切る → 現場で台数・種類を数えながら貼る → 読み取るとその番号で本登録、
+   という流れで使います。ここで作っただけでは登録にはなりません。 */
+function bulkItems(){
+  var cat = document.getElementById("bulkCat").value;
+  var start = parseInt(document.getElementById("bulkStart").value, 10);
+  var count = parseInt(document.getElementById("bulkCount").value, 10);
+  if(!CAT_PREFIX[cat] || !(start >= 1) || !(count >= 1)) return [];
+  if(count > 200) count = 200;
+  var out = [];
+  for(var i = 0; i < count; i++){
+    var n = String(start + i);
+    while(n.length < 3) n = "0" + n;
+    out.push({id: CAT_PREFIX[cat] + n, cat: cat, ward: "", type: "", maker: "", memo: "", status: "normal"});
+  }
+  return out;
+}
+/* 区分を変えたら、開始番号はその区分で登録済みの次の番号に合わせておきます */
+function bulkSuggestStart(){
+  var cat = document.getElementById("bulkCat").value;
+  var pref = CAT_PREFIX[cat];
+  var maxSeq = 0;
+  if(pref){
+    state.data.items.forEach(function(it){
+      if(catOf(it) !== cat) return;
+      var sid = String(it.id);
+      if(sid.indexOf(pref) !== 0) return;
+      var rest = sid.slice(pref.length);
+      if(/^\d+$/.test(rest)){ var sq = parseInt(rest, 10); if(sq > maxSeq) maxSeq = sq; }
+    });
+  }
+  document.getElementById("bulkStart").value = maxSeq + 1;
+}
+document.getElementById("bulkCat").addEventListener("change", bulkSuggestStart);
+document.getElementById("btnBulkPrint").addEventListener("click", function(){
+  var items = bulkItems();
+  if(!items.length){ showFeedback("warn", "", "区分・開始番号・枚数を入れてください", false, 1500); return; }
+  var area = document.getElementById("labelArea");
+  area.innerHTML = "";
+  items.forEach(function(it){ area.appendChild(buildLabelCard(it)); });
+  area.style.display = "grid";
+  setTimeout(function(){
+    window.print();
+    setTimeout(function(){ renderLabels(); area.style.display = labelToolsOpen ? "grid" : "none"; }, 600);
+  }, 60);
+});
+document.getElementById("btnBulkSheet").addEventListener("click", function(){
+  var items = bulkItems();
+  if(!items.length){ showFeedback("warn", "", "区分・開始番号・枚数を入れてください", false, 1500); return; }
+  makeBarcodeOnlySheet(items);
+});
+bulkSuggestStart();
 /* 過去の点検履歴とデータのバックアップは、普段は閉じています（見出しと開くボタンだけ）。
    開閉の状態は画面を開いている間だけのもので、読み直すと閉じた状態に戻ります */
 var histOpen = false;
