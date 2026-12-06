@@ -73,7 +73,7 @@ loanAt（貸出日時）を付ける形で、データの置き場所は同じ�
 
 
 ・localStorage（ローカルストレージ）… その端末の中にある保存場所
-・Firebase（ファイアベース）………… ネット上（クラウド）の保存場所。全端末で共有されます
+・Googleスプレッドシート………… ネット上（クラウド）の保存場所。全端末で共有されます
 ・同期（どうき）………………………… 端末とクラウドのデータを同じ状態にそろえること
 ・マージ…………………………………… 2つのデータを突き合わせ、新しい方を残す合体作業
 ・tombstone（トゥームストーン）……… 「削除した」という記録。消した物が復活しないための目印
@@ -753,7 +753,7 @@ section.view{display:none!important;}
 "use strict";
 /* ================= 状態と保存 ================= */
 /* データの形は { items: 物品の一覧, inspections: 点検の履歴, tombstones: 削除の記録} です。
-まず端末の中（localStorage）に保存し、つながればクラウド（Firebase）とも同期します。 */
+まず端末の中（localStorage）に保存し、つながればクラウド（Googleスプレッドシート）とも同期します。 */
 /* 本登録用の保存キーです。仮登録（v1/v2）のデータとは混ざらないよう、新しいキーにしています */
 var LS_KEY = "wheelchair_qr_data_v3";
 var LS_INSP = "wheelchair_qr_active_insp_v3";
@@ -772,7 +772,7 @@ function saveLocal(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state.dat
 var state = {
   data: loadLocal(),
   shared: false,
-  mode: "standalone", // "standalone" | "server"（母艦PC） | "cloud"（Firebase）
+  mode: "standalone", // "standalone" | "server"（母艦PC） | "cloud"（Googleスプレッドシート）
   homeWard: null,      // トップ画面で選んだ病棟（この端末での前提の病棟）
   regWard: null,       // 連続登録中の階（未登録コードを読むとこの階で登録画面が開く。端末に保持）
   regFromScan: false,  // 登録画面が読み取りから開かれたか（保存後に読み取りへ戻るため）
@@ -1008,15 +1008,14 @@ document.getElementById("btnRegWardSet").addEventListener("click", function(){
 });
 
 /* ================= 同期（クラウド / 母艦サーバー / 単独） =================
-   優先順位: クラウド(Firebase REST) → 母艦サーバー(/api/data) → 単独。
+   優先順位: クラウド(Google Apps Script) → 母艦サーバー(/api/data) → 単独。
    ただし file:// は従来どおり単独運用（ローカルコピーを勝手に共有へ繋がない）。
    ?nocloud=1 または localStorage wheelchair_qr_nocloud=1 でクラウドを無効化できる。 */
-/* CLOUD_BASE はクラウド保存場所（Firebase）の住所です。【触らない】
+/* CLOUD_BASE はクラウド保存場所（Google Apps Script）の住所です。【触らない】
    ここがずれると全端末のデータがつながらなくなります。
-   データ本体は、住所の先の /wheelchair_prod.json という1つの置き場所に入っています。
-   （仮登録で使っていた /wheelchair.json とは別の置き場所です。本登録のデータはここだけを見ます） */
-var CLOUD_BASE = "https://wheelchair-qr-default-rtdb.asia-southeast1.firebasedatabase.app";
-var CLOUD_URL = CLOUD_BASE + "/wheelchair_prod.json";
+   データ本体は、スプレッドシート「車いす・ベッド台帳」に保存されます。 */
+var CLOUD_BASE = "https://script.google.com/macros/s/AKfycbz6bDa4CwcRsR4boFeQSUUXni0-9Mq6b9RHwhaCW5JvPe2hjg84QRibNAzm11iJAzh9tg";
+var CLOUD_URL = CLOUD_BASE + "/exec";
 var CLOUD_POLL_MS = 10000;
 
 function apiFetch(path, opts, timeoutMs){
@@ -1173,7 +1172,7 @@ function postData(){
   });
 }
 
-/* ---------- クラウド同期（Firebase Realtime Database REST） ---------- */
+/* ---------- クラウド同期（Google Apps Script） ---------- */
 var cloudHash = null; // 最後に送受信を確認したクラウド内容のハッシュ（エコー判定用）
 var cloudChain = Promise.resolve();
 var cloudPushTimer = null;
@@ -1187,8 +1186,8 @@ function cloudGet(timeoutMs){
 }
 function cloudPut(data, timeoutMs){
   return apiFetch(CLOUD_URL, {
-    method:"PUT",
-    headers:{"Content-Type":"application/json"},
+    method:"POST",
+    headers:{"Content-Type":"text/plain;charset=utf-8"},
     body: JSON.stringify(normalizeData(data))
   }, timeoutMs||8000).then(function(r){
     if(!r.ok) throw new Error("cloud ng");
