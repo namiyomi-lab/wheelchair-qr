@@ -365,6 +365,22 @@ position:fixed; inset:0; z-index:110; display:none;
 align-items:center; justify-content:center; background:rgba(29,32,28,.48); padding:16px;
 }
 #batchSummary.show{display:flex;}
+/* 車いすJANの読み取り登録の確認画面（一括取り込み結果と同じ作り） */
+#janReg{
+position:fixed; inset:0; z-index:110; display:none;
+align-items:center; justify-content:center; background:rgba(29,32,28,.48); padding:16px;
+}
+#janReg.show{display:flex;}
+.jan-reg-head{font-size:20px; font-weight:800; margin-bottom:4px;}
+.jan-reg-row{display:flex; gap:10px; padding:6px 0; border-bottom:1px solid var(--line); font-size:16px;}
+.jan-reg-row .k{width:64px; color:var(--sub);}
+.jan-reg-row .v{font-weight:700;}
+/* 車いすJANラベルの一括作成: 組み合わせの選択行 */
+.jan-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:8px 0; border-bottom:1px solid var(--line);}
+.jan-row .jan-chk{width:22px; height:22px; flex:none;}
+.jan-row .jan-name{font-weight:700; font-size:15px; flex:1; min-width:170px;}
+.jan-row .jan-nums{display:flex; align-items:center; gap:5px; font-size:13px; color:var(--sub);}
+.jan-row .jan-nums input{width:64px; padding:6px 8px; font-size:15px;}
 .bs-card{
 background:#fff; border:1px solid var(--line); border-radius:8px; padding:24px; width:100%; max-width:520px;
 max-height:86vh; overflow:auto;
@@ -393,7 +409,7 @@ padding:8px 16px; font-size:14px; font-weight:600; letter-spacing:.04em; cursor:
 .mt{margin-top:12px;}.mb{margin-bottom:12px;}
 /* 印刷のときだけ効く特別な見た目です。変えるとラベル印刷が崩れます。 */
 @media print{
-header,nav.tabs,#modeBadge,.no-print,#feedback,#batchSummary,#sheetCard,#justLabel,#wardGate{display:none!important;}
+header,nav.tabs,#modeBadge,.no-print,#feedback,#batchSummary,#janReg,#sheetCard,#justLabel,#wardGate{display:none!important;}
 body{background:#fff; padding:0;}
 main{max-width:none; padding:0;}
 section.view{display:none!important;}
@@ -688,6 +704,19 @@ section.view{display:none!important;}
         <button class="btn ghost block mt" id="btnBulkSheet">▦ 連番ラベルの画像シートを作る（貼る用）</button>
         <div class="note" id="bulkIssuedNote" style="margin-top:8px;"></div>
       </div>
+      <div style="border-top:1px solid var(--line); margin-top:16px; padding-top:14px;">
+        <div style="font-weight:800; margin-bottom:6px;">車いすJANラベルをまとめて作る（先に印刷して貼る用）</div>
+        <div class="note" style="margin-bottom:8px;">車いすのバーコード（JAN）には、メーカー・種類・生地・番号が入っています。組み合わせごとにラベルを先に印刷して車いすに貼り、貼ったバーコードを読み取ると、その内容のまま登録できます。ここで作っただけでは登録にはなりません。追加で作るときは、組み合わせと開始番号・枚数を変えて同じ手順で作れます（例: 21番から10枚）。</div>
+        <div style="display:flex; gap:8px; margin-bottom:8px;">
+          <button class="btn ghost small" id="btnJanAll" style="flex:1;">すべて選択</button>
+          <button class="btn ghost small" id="btnJanNone" style="flex:1;">すべて解除</button>
+        </div>
+        <div id="janBulkList"></div>
+        <div class="note" id="janBulkTotal" style="margin-top:8px; font-weight:700; color:var(--ink);"></div>
+        <button class="btn primary block mt" id="btnJanBulkPrint">🖨 選んだJANラベルを印刷する</button>
+        <button class="btn ghost block mt" id="btnJanBulkSheet">▦ 選んだJANラベルの画像シートを作る（貼る用）</button>
+        <button class="btn ghost block mt" id="btnJanBulkLabelSheet">📷 選んだJANラベルの大きい画像を作る</button>
+      </div>
       </div>
     </div>
   </section>
@@ -732,6 +761,17 @@ section.view{display:none!important;}
     <div class="bs-title">一括取り込みの結果</div>
     <div id="bsBody"></div>
     <button class="btn primary block mt" id="bsClose">閉じる</button>
+  </div>
+</div>
+
+<!-- 車いすJANの読み取り登録: 未登録の車いすバーコードを読んだときの確認画面。
+     内訳（メーカー・種類・生地・番号）と登録先の病棟を見せて、1タップで登録します -->
+<div id="janReg">
+  <div class="bs-card">
+    <div class="bs-title">未登録の車いすバーコードです</div>
+    <div id="janRegBody"></div>
+    <button class="btn primary block mt" id="janRegOk" style="min-height:56px; font-size:17px;">この内容で登録する</button>
+    <button class="btn ghost block mt" id="janRegCancel">やめる</button>
   </div>
 </div>
 
@@ -1430,6 +1470,43 @@ function parseEquipId(id){
   return {cat:"bd", type:""};
 }
 
+/* ================= 車いすJAN（EAN-13） =================
+   車いすのバーコードはJANの数字そのものに内訳が入っています:
+   20 ＋ メーカー2桁（01=KAWAMURA／02=miki／03=マキラック）
+   ＋ 種類1桁（1=普通型／2=チルド／3=リクライニング）
+   ＋ 生地1桁（1=レザー／2=布）＋ 通し番号6桁 ＋ 検査数字1桁。
+   ラベルを先に印刷して貼り、読み取るとこの内訳のまま登録できるようにするための
+   「作る」「読み解く」の2つの道具です。ベッド用（21番台）は対象外です */
+var WC_JAN_MAKER_LIST = [["01","KAWAMURA"],["02","miki"],["03","マキラック"]];
+var WC_JAN_TYPE_LIST = [["1","普通型"],["2","チルド"],["3","リクライニング"]];
+var WC_JAN_FABRIC_LIST = [["1","レザー"],["2","布"]];
+var WC_JAN_MAKERS = {}, WC_JAN_TYPES = {}, WC_JAN_FABRICS = {};
+WC_JAN_MAKER_LIST.forEach(function(p){ WC_JAN_MAKERS[p[0]] = p[1]; });
+WC_JAN_TYPE_LIST.forEach(function(p){ WC_JAN_TYPES[p[0]] = p[1]; });
+WC_JAN_FABRIC_LIST.forEach(function(p){ WC_JAN_FABRICS[p[0]] = p[1]; });
+/* 内訳から車いすJAN（13桁）を作ります */
+function wcJanCode(makerCode, typeCode, fabricCode, seq){
+  var s = String(seq);
+  while(s.length < 6) s = "0" + s;
+  var d12 = "20" + makerCode + typeCode + fabricCode + s;
+  return d12 + ean13CheckDigit(d12);
+}
+/* 車いすJANなら内訳 {code, maker, type, fabric, seq} を返します。
+   それ以外（ベッド用21番台・検査数字が合わない・未知のメーカー等）は null です。
+   12桁（検査数字なし）で読めた場合も、検査数字を補った13桁を正として返します */
+function parseWcJan(id){
+  var jan = ean13Pattern(id);
+  if(!jan) return null;
+  var c = jan.code;
+  if(c.slice(0, 2) !== "20") return null;
+  var maker = WC_JAN_MAKERS[c.slice(2, 4)];
+  var type = WC_JAN_TYPES[c[4]];
+  var fabric = WC_JAN_FABRICS[c[5]];
+  var seq = parseInt(c.slice(6, 12), 10);
+  if(!maker || !type || !fabric || !(seq >= 1)) return null;
+  return {code: c, maker: maker, type: type, fabric: fabric, seq: seq};
+}
+
 function wardStats(ward){
   var list = state.data.items.filter(function(it){ return it.ward===ward && isMainCat(it); });
   var now = Date.now();
@@ -1753,6 +1830,12 @@ function renderScanCount(){
 function labelHead(it){
   var c = catOf(it);
   var name = c==="wc" ? "車いす" : (c==="bd" ? "ベッド" : CATS[c].name);
+  var jan = (c === "wc") ? parseWcJan(it.id) : null;
+  if(jan){
+    /* 車いすJANのラベルは、貼る相手が分かるよう「組み合わせ＋番号」で出します
+       （例: KAWAMURA・普・レザー No.3）。数字の段はバーコードに描き込まれます */
+    return comboLabel({cat: "wc", maker: it.maker || jan.maker, type: it.type || jan.type, fabric: it.fabric || jan.fabric}) + " No." + jan.seq;
+  }
   var m = String(it.id).match(/(\d+)\s*$/);
   if(!m) return name;
   var num = String(parseInt(m[1], 10));
@@ -1963,6 +2046,34 @@ function handleScannedId(raw, source){
     if(cands.length === 1){ it = cands[0]; id = it.id; lastScan = {id:id, at:now}; }
   }
   if(!it){
+    /* 車いすJANは、12桁（検査数字なし）で読めた場合も13桁の正で探します */
+    var janHit = parseWcJan(id);
+    if(janHit && janHit.code !== id){
+      var jItem = findItem(janHit.code);
+      if(jItem){ it = jItem; id = janHit.code; lastScan = {id: id, at: now}; }
+    }
+  }
+  if(!it){
+    var janNew = parseWcJan(id);
+    if(janNew){
+      /* 未登録の車いすJAN: 内訳（メーカー・種類・生地・番号）を確認して、
+         1タップでそのまま登録できる確認画面を開きます */
+      state.recent.unshift({id: id, at: now, ok: false, msg: "未登録"});
+      renderRecent();
+      beep(660);
+      openJanRegConfirm(janNew);
+      return;
+    }
+    if(/^\d+$/.test(id) && (id.length === 12 || id.length === 13)){
+      /* 数字だけのコードでも車いすJANとして読めないもの（ベッド用21番台・
+         検査数字が合わない・未知のメーカー等）は、読み取り登録の対象外です。
+         その旨だけ出して、登録には進みません */
+      state.recent.unshift({id: id, at: now, ok: false, msg: "対象外"});
+      showFeedback("err", id, "車いす用のバーコードではないため、読み取り登録はできません", false, 2600);
+      beep(220);
+      renderRecent();
+      return;
+    }
     var pe = parseEquipId(id);
     if(pe && CATS[pe.cat]){
       /* 未登録のコード（WC-/BD-）を読んだら、その番号のまま登録画面を開きます。
@@ -2024,6 +2135,80 @@ function handleScannedId(raw, source){
   beep(990);
   renderAll();
 }
+
+/* ================= 車いすJANの読み取り登録 ================= */
+/* 未登録の車いすJANを読んだら、内訳を確認して1タップで登録します。
+   登録先の病棟は従来の読み取り登録と同じ決め方（点検中なら点検の病棟、
+   そうでなければ「登録中の階」）です。病棟が決まらないときだけ、
+   内訳を引き継いで従来の登録フォームを開きます */
+var pendingJan = null;
+function janRegWard(){
+  var ai = state.activeInspection;
+  return (ai && ai.ward !== "all") ? ai.ward : regWardVal();
+}
+function openJanRegConfirm(jan){
+  var ward = janRegWard();
+  if(!ward){
+    showFeedback("warn", jan.code, "未登録です。登録画面を開きました", false, 1800);
+    openRegForScanned(jan.code, {cat: "wc", type: jan.type, maker: jan.maker, fabric: jan.fabric});
+    return;
+  }
+  pendingJan = jan;
+  var rows = [
+    ["メーカー", jan.maker],
+    ["種類", typeDisp("wc", jan.type)],
+    ["生地", jan.fabric],
+    ["番号", "No." + jan.seq],
+    ["病棟", wardLabel(ward)]
+  ];
+  document.getElementById("janRegBody").innerHTML =
+    '<div class="jan-reg-head">' + esc(comboLabel({cat: "wc", maker: jan.maker, type: jan.type, fabric: jan.fabric}) + " No." + jan.seq) + '</div>'
+    + '<div class="note" style="margin-bottom:6px;">バーコード: ' + esc(jan.code) + '</div>'
+    + rows.map(function(r){
+        return '<div class="jan-reg-row"><div class="k">' + esc(r[0]) + '</div><div class="v">' + esc(r[1]) + '</div></div>';
+      }).join("");
+  document.getElementById("janReg").classList.add("show");
+}
+function closeJanReg(){
+  pendingJan = null;
+  document.getElementById("janReg").classList.remove("show");
+  focusReader();
+}
+function doJanReg(){
+  var jan = pendingJan;
+  if(!jan) return;
+  if(findItem(jan.code)){
+    closeJanReg();
+    showFeedback("warn", jan.code, "すでに登録されています", false, 1800);
+    beep(220);
+    return;
+  }
+  var ward = janRegWard();
+  if(!ward){
+    closeJanReg();
+    openRegForScanned(jan.code, {cat: "wc", type: jan.type, maker: jan.maker, fabric: jan.fabric});
+    return;
+  }
+  var now = Date.now();
+  /* 保存の形はフォーム登録と完全に同じです。番号（seq）はバーコードの通し番号そのものです */
+  state.data.items.push({
+    id: jan.code, ward: ward, cat: "wc", memo: "", status: "normal",
+    maker: jan.maker, type: jan.type, fabric: jan.fabric,
+    lastSeen: null, updatedAt: now, seq: jan.seq
+  });
+  pendingJan = null;
+  document.getElementById("janReg").classList.remove("show");
+  /* 登録した階が、そのまま「登録中の階」になります（連続登録の保持） */
+  setRegWard(ward);
+  persist();
+  renderAll();
+  /* すぐ次の読み取り待ちに戻ります（連続登録） */
+  switchView("view-scan");
+  showFeedback("ok", jan.code, wardLabel(ward) + "に登録しました。次のバーコードを読み取ってください", false, 1800);
+  beep(990);
+}
+document.getElementById("janRegOk").addEventListener("click", doJanReg);
+document.getElementById("janRegCancel").addEventListener("click", closeJanReg);
 
 /* ================= スキャン: USBリーダー / 手入力 ================= */
 var readerInput = document.getElementById("readerInput");
@@ -2546,6 +2731,9 @@ function openRegForScanned(id, pe){
   fId.value = id;
   idDirty = true;
   if(pe && pe.type) fType.value = pe.type;
+  /* 車いすJANから開いたときは、メーカー・生地も内訳どおりに入れておきます */
+  if(pe && pe.maker) fMaker.value = pe.maker;
+  if(pe && pe.fabric) fFabric.value = pe.fabric;
   /* 病棟は、点検中なら点検の病棟、そうでなければ「登録中の階」（連続登録の保持）です */
   var ai = state.activeInspection;
   var w = (ai && ai.ward !== "all") ? ai.ward : regWardVal();
@@ -2940,6 +3128,105 @@ document.getElementById("btnBulkSheet").addEventListener("click", function(){
   makeBarcodeOnlySheet(items);
 });
 bulkSuggestStart();
+
+/* ================= 車いすJANラベルの一括作成（先に印刷して貼る用） =================
+   組み合わせ（メーカー×種類×生地＝18通り）を選んで、組み合わせごとに
+   開始番号と枚数を指定してラベルを作ります。初期状態は全組み合わせ・
+   1番から20枚（＝360枚）です。追加のときは開始番号を変えるだけです。
+   作ったラベルは「発行済み」の管理対象ではありません: バーコード自体が
+   組み合わせと番号を一意に決めるので、同じラベルの作り直しもそのままできます。
+   登録は、貼ったラベルを読み取ったときに行われます（読み取り登録） */
+function renderJanBulkList(){
+  var wrap = document.getElementById("janBulkList");
+  var html = "";
+  WC_JAN_MAKER_LIST.forEach(function(mp){
+    WC_JAN_TYPE_LIST.forEach(function(tp){
+      WC_JAN_FABRIC_LIST.forEach(function(fp){
+        var name = mp[1] + "・" + typeDisp("wc", tp[1]) + "・" + fp[1];
+        html += '<div class="jan-row" data-m="' + mp[0] + '" data-t="' + tp[0] + '" data-f="' + fp[0] + '">'
+          + '<input type="checkbox" class="jan-chk" checked aria-label="' + esc(name) + '">'
+          + '<span class="jan-name">' + esc(name) + '</span>'
+          + '<span class="jan-nums"><input type="number" class="jan-start" min="1" value="1" aria-label="開始番号"> 番から '
+          + '<input type="number" class="jan-count" min="1" max="200" value="20" aria-label="枚数"> 枚</span>'
+          + '</div>';
+      });
+    });
+  });
+  wrap.innerHTML = html;
+  updateJanBulkTotal();
+}
+/* 選んだ組み合わせの合計枚数を出します */
+function updateJanBulkTotal(){
+  var total = 0, combos = 0;
+  document.querySelectorAll("#janBulkList .jan-row").forEach(function(row){
+    if(!row.querySelector(".jan-chk").checked) return;
+    var n = parseInt(row.querySelector(".jan-count").value, 10);
+    if(n >= 1){ total += Math.min(n, 200); combos++; }
+  });
+  document.getElementById("janBulkTotal").textContent =
+    combos ? ("選んだ組み合わせ: " + combos + "通り ／ 合計 " + total + " 枚") : "組み合わせが選ばれていません";
+}
+/* 選んだ組み合わせごとに {name, items} の組を返します（シートは組み合わせごとにページを分けます） */
+function janBulkGroups(){
+  var groups = [];
+  document.querySelectorAll("#janBulkList .jan-row").forEach(function(row){
+    if(!row.querySelector(".jan-chk").checked) return;
+    var m = row.getAttribute("data-m"), t = row.getAttribute("data-t"), f = row.getAttribute("data-f");
+    var start = parseInt(row.querySelector(".jan-start").value, 10);
+    var count = parseInt(row.querySelector(".jan-count").value, 10);
+    if(!(start >= 1) || !(count >= 1)) return;
+    if(count > 200) count = 200;
+    var items = [];
+    for(var i = 0; i < count; i++){
+      var seq = start + i;
+      items.push({
+        id: wcJanCode(m, t, f, seq), cat: "wc", ward: "", status: "normal", memo: "",
+        maker: WC_JAN_MAKERS[m], type: WC_JAN_TYPES[t], fabric: WC_JAN_FABRICS[f], seq: seq
+      });
+    }
+    groups.push({name: WC_JAN_MAKERS[m] + "・" + typeDisp("wc", WC_JAN_TYPES[t]) + "・" + WC_JAN_FABRICS[f], items: items});
+  });
+  return groups;
+}
+function janBulkAllItems(groups){
+  var out = [];
+  groups.forEach(function(g){ g.items.forEach(function(it){ out.push(it); }); });
+  return out;
+}
+document.getElementById("janBulkList").addEventListener("change", updateJanBulkTotal);
+document.getElementById("janBulkList").addEventListener("input", updateJanBulkTotal);
+document.getElementById("btnJanAll").addEventListener("click", function(){
+  document.querySelectorAll("#janBulkList .jan-chk").forEach(function(c){ c.checked = true; });
+  updateJanBulkTotal();
+});
+document.getElementById("btnJanNone").addEventListener("click", function(){
+  document.querySelectorAll("#janBulkList .jan-chk").forEach(function(c){ c.checked = false; });
+  updateJanBulkTotal();
+});
+document.getElementById("btnJanBulkPrint").addEventListener("click", function(){
+  var items = janBulkAllItems(janBulkGroups());
+  if(!items.length){ showFeedback("warn", "", "組み合わせと枚数を選んでください", false, 1500); return; }
+  var area = document.getElementById("labelArea");
+  area.innerHTML = "";
+  items.forEach(function(it){ area.appendChild(buildLabelCard(it)); });
+  area.style.display = "grid";
+  setTimeout(function(){
+    window.print();
+    setTimeout(function(){ renderLabels(); area.style.display = labelToolsOpen ? "grid" : "none"; }, 600);
+  }, 60);
+});
+document.getElementById("btnJanBulkSheet").addEventListener("click", function(){
+  var groups = janBulkGroups();
+  if(!groups.length){ showFeedback("warn", "", "組み合わせと枚数を選んでください", false, 1500); return; }
+  /* 組み合わせごとにページを分けて作ります */
+  groups.forEach(function(g, i){ makeBarcodeOnlySheet(g.items, i > 0); });
+});
+document.getElementById("btnJanBulkLabelSheet").addEventListener("click", function(){
+  var groups = janBulkGroups();
+  if(!groups.length){ showFeedback("warn", "", "組み合わせと枚数を選んでください", false, 1500); return; }
+  groups.forEach(function(g, i){ makeLabelSheet(g.items, i > 0); });
+});
+renderJanBulkList();
 /* 過去の点検履歴とデータのバックアップは、普段は閉じています（見出しと開くボタンだけ）。
    開閉の状態は画面を開いている間だけのもので、読み直すと閉じた状態に戻ります */
 var histOpen = false;
@@ -3011,9 +3298,10 @@ function drawBarcodeTo(ctx, text, x, y, w, h){
   ctx.drawImage(cv, x, y, w, h);
   return {jan: false, digitPx: 0};
 }
-function makeLabelSheet(items){
+function makeLabelSheet(items, append){
   var W = 1654, H = 2339, cols = 2, rows = 3, per = cols*rows;
-  var wrap = document.getElementById("sheetImgs"); wrap.innerHTML = "";
+  var wrap = document.getElementById("sheetImgs");
+  if(!append) wrap.innerHTML = "";
   for(var i=0; i<items.length; i+=per){
     var chunk = items.slice(i, i+per);
     var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
@@ -3053,14 +3341,15 @@ function makeLabelSheet(items){
   card.style.display = "block";
   card.scrollIntoView({behavior:"smooth", block:"start"});
 }
-function makeBarcodeOnlySheet(items){
+function makeBarcodeOnlySheet(items, append){
   var W = 1654, H = 2339;
   /* タイルは3段（名前／バーコード／数字）だけに合わせて縦を詰めています */
   var tileW = 530, tileH = 268, margin = 47, gap = 10;
   var cols = Math.floor((W - margin*2 + gap) / (tileW + gap));
   var rows = Math.floor((H - margin*2 + gap) / (tileH + gap));
   var per = cols * rows;
-  var wrap = document.getElementById("sheetImgs"); wrap.innerHTML = "";
+  var wrap = document.getElementById("sheetImgs");
+  if(!append) wrap.innerHTML = "";
   for(var i=0; i<items.length; i+=per){
     var chunk = items.slice(i, i+per);
     var cv = document.createElement("canvas"); cv.width = W; cv.height = H;
