@@ -407,14 +407,25 @@ padding:8px 16px; font-size:14px; font-weight:600; letter-spacing:.04em; cursor:
 }
 .note{font-size:13px; color:var(--sub); line-height:1.7;}
 .mt{margin-top:12px;}.mb{margin-bottom:12px;}
-/* 印刷のときだけ効く特別な見た目です。変えるとラベル印刷が崩れます。 */
+/* 印刷のときだけ効く特別な見た目です。変えるとラベル印刷が崩れます。
+   用紙はA4縦・余白10mmで固定します。印字できる範囲は横190mm×縦277mmです。
+   シートの横幅は190mmちょうどにし、3列は「縮められる」指定（minmax(0,1fr)）にします。
+   以前は列が中身（名前の文字数）より細くならず、シート全体が横860px相当まで広がって、
+   A4の印字幅を超えた右列が紙からはみ出して欠けていました。
+   名前は印刷時だけ13pxにして2行まで許し、高さを2行分でそろえます
+   （一番長い「マキラック・リクライニング・レザー No.200」でも欠けません）。
+   バーコードの表示幅は44mmにそろえます（大きいラベル画像シートのバーコード幅と同じです）。
+   この寸法で1ページ8行（24枚）の並びは従来どおり収まります。 */
+@page{size:A4 portrait; margin:10mm;}
 @media print{
 header,nav.tabs,#modeBadge,.no-print,#feedback,#batchSummary,#janReg,#sheetCard,#justLabel,#wardGate{display:none!important;}
 body{background:#fff; padding:0;}
 main{max-width:none; padding:0;}
 section.view{display:none!important;}
-#labelArea{display:grid!important; grid-template-columns:repeat(3,1fr); gap:6mm;}
-.label-card{border:1px solid #999; break-inside:avoid;}
+#labelArea{display:grid!important; grid-template-columns:repeat(3,minmax(0,1fr)); column-gap:4mm; row-gap:3mm; width:190mm; max-width:100%; margin:0 auto;}
+.label-card{border:1px solid #999; break-inside:avoid; min-width:0;}
+.label-card .lhead{font-size:13px; letter-spacing:0; white-space:normal; line-height:1.3; height:2.6em; display:flex; align-items:center; justify-content:center;}
+.label-card canvas{max-width:44mm;}
 }
 
 .rmaker{font-size:13px; color:var(--sub); margin-top:0;}
