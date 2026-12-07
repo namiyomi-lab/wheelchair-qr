@@ -73,7 +73,7 @@ loanAt（貸出日時）を付ける形で、データの置き場所は同じ�
 
 
 ・localStorage（ローカルストレージ）… その端末の中にある保存場所
-・Googleスプレッドシート………… ネット上（クラウド）の保存場所。全端末で共有されます
+・Firebase（ファイアベース）………… ネット上（クラウド）の保存場所。全端末で共有されます
 ・同期（どうき）………………………… 端末とクラウドのデータを同じ状態にそろえること
 ・マージ…………………………………… 2つのデータを突き合わせ、新しい方を残す合体作業
 ・tombstone（トゥームストーン）……… 「削除した」という記録。消した物が復活しないための目印
@@ -753,7 +753,7 @@ section.view{display:none!important;}
 "use strict";
 /* ================= 状態と保存 ================= */
 /* データの形は { items: 物品の一覧, inspections: 点検の履歴, tombstones: 削除の記録} です。
-まず端末の中（localStorage）に保存し、つながればクラウド（Googleスプレッドシート）とも同期します。 */
+まず端末の中（localStorage）に保存し、つながればクラウド（Firebase）とも同期します。 */
 /* 本登録用の保存キーです。仮登録（v1/v2）のデータとは混ざらないよう、新しいキーにしています */
 var LS_KEY = "wheelchair_qr_data_v3";
 var LS_INSP = "wheelchair_qr_active_insp_v3";
@@ -772,7 +772,7 @@ function saveLocal(){ try{ localStorage.setItem(LS_KEY, JSON.stringify(state.dat
 var state = {
   data: loadLocal(),
   shared: false,
-  mode: "standalone", // "standalone" | "server"（母艦PC） | "cloud"（Googleスプレッドシート）
+  mode: "standalone", // "standalone" | "server"（母艦PC） | "cloud"（Firebase）
   homeWard: null,      // トップ画面で選んだ病棟（この端末での前提の病棟）
   regWard: null,       // 連続登録中の階（未登録コードを読むとこの階で登録画面が開く。端末に保持）
   regFromScan: false,  // 登録画面が読み取りから開かれたか（保存後に読み取りへ戻るため）
@@ -1008,14 +1008,15 @@ document.getElementById("btnRegWardSet").addEventListener("click", function(){
 });
 
 /* ================= 同期（クラウド / 母艦サーバー / 単独） =================
-   優先順位: クラウド(Google Apps Script) → 母艦サーバー(/api/data) → 単独。
+   優先順位: クラウド(Firebase REST) → 母艦サーバー(/api/data) → 単独。
    ただし file:// は従来どおり単独運用（ローカルコピーを勝手に共有へ繋がない）。
    ?nocloud=1 または localStorage wheelchair_qr_nocloud=1 でクラウドを無効化できる。 */
-/* CLOUD_BASE はクラウド保存場所（Google Apps Script）の住所です。【触らない】
+/* CLOUD_BASE はクラウド保存場所（Firebase）の住所です。【触らない】
    ここがずれると全端末のデータがつながらなくなります。
-   データ本体は、スプレッドシート「車いす・ベッド台帳」に保存されます。 */
-var CLOUD_BASE = "https://script.google.com/macros/s/AKfycbz6bDa4CwcRsR4boFeQSUUXni0-9Mq6b9RHwhaCW5JvPe2hjg84QRibNAzm11iJAzh9tg";
-var CLOUD_URL = CLOUD_BASE + "/exec";
+   データ本体は、住所の先の /wheelchair_prod.json という1つの置き場所に入っています。
+   （仮登録で使っていた /wheelchair.json とは別の置き場所です。本登録のデータはここだけを見ます） */
+var CLOUD_BASE = "https://wheelchair-qr-default-rtdb.asia-southeast1.firebasedatabase.app";
+var CLOUD_URL = CLOUD_BASE + "/wheelchair_prod.json";
 var CLOUD_POLL_MS = 10000;
 
 function apiFetch(path, opts, timeoutMs){
@@ -1172,7 +1173,7 @@ function postData(){
   });
 }
 
-/* ---------- クラウド同期（Google Apps Script） ---------- */
+/* ---------- クラウド同期（Firebase Realtime Database REST） ---------- */
 var cloudHash = null; // 最後に送受信を確認したクラウド内容のハッシュ（エコー判定用）
 var cloudChain = Promise.resolve();
 var cloudPushTimer = null;
@@ -1186,8 +1187,8 @@ function cloudGet(timeoutMs){
 }
 function cloudPut(data, timeoutMs){
   return apiFetch(CLOUD_URL, {
-    method:"POST",
-    headers:{"Content-Type":"text/plain;charset=utf-8"},
+    method:"PUT",
+    headers:{"Content-Type":"application/json"},
     body: JSON.stringify(normalizeData(data))
   }, timeoutMs||8000).then(function(r){
     if(!r.ok) throw new Error("cloud ng");
@@ -3025,16 +3026,21 @@ function makeLabelSheet(items){
       var cx = margin + (idx%cols)*(cw+gap), cy = margin + Math.floor(idx/cols)*(ch+gap);
       ctx.strokeStyle = "#999999"; ctx.lineWidth = 3; ctx.setLineDash([18,14]);
       ctx.strokeRect(cx, cy, cw, ch); ctx.setLineDash([]);
-      /* 名前の大きさは数字と同じくらいにそろえます（大きくしません）。
-         JANのときは数字はバーコードの段に描き込まれるので、別には描きません */
-      var bcInfo = drawBarcodeTo(ctx, it.id, cx+70, cy+210, cw-140, 330);
-      var digitPx = bcInfo.jan ? bcInfo.digitPx : 56;
+      /* JANのときは数字はバーコードの段に描き込まれるので、別には描きません */
+      /* バーコードは従来の6割の大きさにし、横はタイルの中央に置きます。
+         3段のまとまりはタイルの上下中央に寄せて、余白が間延びしないようにします */
+      var bcW = Math.round((cw - 140) * 0.6), bcH = Math.round(330 * 0.6);
+      var bcX = cx + Math.round((cw - bcW) / 2), bcY = cy + 279;
+      var bcInfo = drawBarcodeTo(ctx, it.id, bcX, bcY, bcW, bcH);
+      /* 名前・数字の文字の大きさは従来どおりに固定します（小さくするのはバーコードだけです）。
+         JANの数字はバーコードの中に描き込まれるので、バーコードと一緒に6割になります */
+      var digitPx = 56;
       ctx.fillStyle = "#222222"; ctx.textAlign = "center";
       ctx.font = "700 " + digitPx + "px sans-serif";
-      ctx.fillText(labelHead(it), cx+cw/2, cy+130);
+      ctx.fillText(labelHead(it), cx+cw/2, cy+199);
       if(!bcInfo.jan){
         ctx.font = "600 " + digitPx + "px sans-serif";
-        ctx.fillText(it.id, cx+cw/2, cy+210+330+digitPx+10);
+        ctx.fillText(it.id, cx+cw/2, bcY + bcH + digitPx + 10);
       }
     });
     var img = document.createElement("img");
@@ -3064,18 +3070,23 @@ function makeBarcodeOnlySheet(items){
       var cx = margin + (idx%cols)*(tileW+gap), cy = margin + Math.floor(idx/cols)*(tileH+gap);
       ctx.strokeStyle = "#BBBBBB"; ctx.lineWidth = 2; ctx.setLineDash([10,8]);
       ctx.strokeRect(cx, cy, tileW, tileH); ctx.setLineDash([]);
-      /* 名前の大きさは数字と同じくらいにそろえます。
-         JANのときは数字はバーコードの段に描き込まれるので、別には描きません */
-      var bcInfo = drawBarcodeTo(ctx, it.id, cx + 20, cy + 56, tileW - 40, 150);
-      var digitPx = bcInfo.jan ? bcInfo.digitPx : 30;
+      /* JANのときは数字はバーコードの段に描き込まれるので、別には描きません */
+      /* バーコードは従来の6割の大きさにし、横はタイルの中央に置きます。
+         3段のまとまりはタイルの上下中央に寄せて、余白が間延びしないようにします */
+      var bcW = Math.round((tileW - 40) * 0.6), bcH = Math.round(150 * 0.6);
+      var bcX = cx + Math.round((tileW - bcW) / 2), bcY = cy + 92;
+      var bcInfo = drawBarcodeTo(ctx, it.id, bcX, bcY, bcW, bcH);
+      /* 名前・数字の文字の大きさは従来どおりに固定します（小さくするのはバーコードだけです）。
+         JANの数字はバーコードの中に描き込まれるので、バーコードと一緒に6割になります */
+      var digitPx = 30;
       ctx.fillStyle = "#222222"; ctx.textAlign = "center";
       ctx.font = "700 " + digitPx + "px sans-serif";
-      ctx.fillText(labelHead(it), cx + tileW/2, cy + 42);
+      ctx.fillText(labelHead(it), cx + tileW/2, cy + 78);
       if(!bcInfo.jan){
         /* 数字はバーコードのすぐ下に寄せます。下に区分名などの段は置きません */
         ctx.fillStyle = "#333333";
         ctx.font = "600 " + digitPx + "px sans-serif";
-        ctx.fillText(it.id, cx + tileW/2, cy + 56 + 150 + digitPx + 4);
+        ctx.fillText(it.id, cx + tileW/2, bcY + bcH + digitPx + 4);
       }
     });
     var img = document.createElement("img");
